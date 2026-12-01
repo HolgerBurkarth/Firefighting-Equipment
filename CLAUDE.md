@@ -2898,6 +2898,11 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   Ändern, `LoanLendHandler`): `{devices: [{id, version}], borrower_location_id, contact?, due_back_on?, comment?}`,
   höchstens 50, Antwort wie die Sammelaktionen plus `borrower`, danach eine Sammelmail „Log“. Die Aufgabe
   „Ausgeliehen an“ lässt sich von einem Standort nicht entfernen, solange dort Ausrüstung verliehen ist (409).
+  Buchung auf einen Leihnehmer (seit 01.12.2026, Variante A, Anmerkung Phil/Hattingen): Jede Buchung, die eine Ausrüstung auf
+  einen Standort mit der Aufgabe „Ausgeliehen an“ oder eines seiner Fächer bringt (`/state` auch offline, `bulk/state`, Tausch,
+  Wiederaufnehmen), legt in derselben Transaktion den Verleih an (`DeviceRepository::applyState`, `LoanRepository::isBorrowerTarget`,
+  `lendByBooking`; Ansprechpartner, „Rückgabe bis“ und Kommentar leer, Verlauf „Verliehen“; ein anderer offener Verleih wird
+  geschlossen); `GET loans` nennt bei einem Fach den Pfad. Kein neuer Status, keine Änderung der Client-API.
   Tests `LoanTest`. Der Verlauf nennt einen Verleih „Verliehen“ (`DeviceEvent::$lent`, seit Runde 13 aus der gespeicherten Spalte `fe_device_events.action` = `lent`, Migration 0065, `EventAction`; nur Standort, kein Status; auch in CSV, „Letzte Aktivitäten", Log-Mail und Claude-Werkzeugen). Die Bezeichnung hängt NICHT mehr von der heutigen Aufgabe des Standorts ab: Schaltet eine Stadt die Aufgabe ab, heißt der Eintrag weiter „Verliehen“; Einträge aus der Zeit vor der Spalte (NULL) heißen „Umgebucht“. `action` wird nur für den Verleih gesetzt (`DeviceStateChange::$action`, `LoanLendHandler`); Rückgabe (Konto fehlt), „Benutzt gemeldet“ (Zielstatus) und Tausch (`swap_id`) beruhen schon auf gespeicherten Angaben, daher dafür kein Wert (CHECK erlaubt bisher nur `lent`, nur bei `state_changed`). Frontend: `LoansPage` (nach einer Aktion zeigt die Seite bis zum neuen Stand „Liste wird aktualisiert …“ statt des alten, womöglich leeren Stands; Meldung „N Ausrüstungen an „X“ verliehen.“; `verleih`, Menü „Verleih“ mit rotem Zähler der überfälligen
   Rückgaben, `PAGE_RIGHTS.loans`), `LendDialog` (Nummer oder Scan-Code per Enter hinzufügen, Leihnehmer, Ansprechpartner,
   „Rückgabe bis“, Kommentar; seit 01.12.2026 Vorschläge beim Tippen `lend-suggestion` aus `lendSuggestions` in

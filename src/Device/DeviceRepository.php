@@ -11,6 +11,7 @@ use FirefightingEquipment\Device\Booking\BookingRequest;
 use FirefightingEquipment\Device\Booking\BookingResult;
 use FirefightingEquipment\Device\Booking\DeviceBookingRepository;
 use FirefightingEquipment\Device\Booking\DeviceStateSnapshot;
+use FirefightingEquipment\Device\Loan\LoanRepository;
 use FirefightingEquipment\Device\Notice\DeviceNoticeRepository;
 use FirefightingEquipment\Device\Notice\NewNotice;
 use FirefightingEquipment\Device\Notice\NoticeKind;
@@ -920,6 +921,14 @@ final readonly class DeviceRepository
         ?string $swapId = null,
         ?EventAction $action = null,
     ): int {
+        // Buchung auf einen Leihnehmer (oder eines seiner Fächer) ist ein Verleih (01.12.2026, Variante A, Hattingen):
+        // gilt für Umbuchen, Sammelaktionen, Tausch und Offline-Buchungen. „Verleihen“ legt den Eintrag selbst an
+        // (action Lent), die Rückgabe ohne Anmeldung bucht nie auf einen Leihnehmer.
+        $autoLend = $locationId !== $current->locationId && $userId !== null && $actorName === null && $action !== EventAction::Lent
+            && new LoanRepository($this->pdo)->isBorrowerTarget($tenant, $locationId);
+        if ($autoLend) {
+            $action = EventAction::Lent;
+        }
         $set = implode('', array_map(static fn (string $f): string => ', ' . self::COLUMNS[$f] . ' = ?', array_keys($fields)));
         // state_version vor version: richtig, ob MariaDB die Zuweisungen nacheinander oder gleichzeitig
         // auswertet (SIMULTANEOUS_ASSIGNMENT).
@@ -947,8 +956,12 @@ final readonly class DeviceRepository
             $swapId,
             $action,
         );
+        $eventId = (int) $this->pdo->lastInsertId();
+        if ($autoLend && $userId !== null) {
+            new LoanRepository($this->pdo)->lendByBooking($tenant, $current->id, $locationId, $userId);
+        }
 
-        return (int) $this->pdo->lastInsertId();
+        return $eventId;
     }
 
     /**

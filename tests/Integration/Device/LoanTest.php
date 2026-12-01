@@ -208,6 +208,128 @@ final class LoanTest extends DeviceApiTestCase
         self::assertSame(2, (int) $this->pdo()->query('SELECT COUNT(*) FROM fe_device_loans')->fetchColumn());
     }
 
+    /** @return array<string, mixed> */
+    private function loanRow(int $deviceId): array
+    {
+        $stmt = $this->pdo()->prepare('SELECT borrower_location_id, contact, due_back_on, comment, lent_by, returned_at FROM fe_device_loans WHERE device_id = ? ORDER BY id DESC LIMIT 1');
+        $stmt->execute([$deviceId]);
+        $row = $stmt->fetch();
+        self::assertIsArray($row, 'kein Verleih');
+
+        return $row;
+    }
+
+    public function testBookingToABorrowerCreatesTheLoan(): void
+    {
+        $this->enableTasks();
+        $a = $this->createViaApi('A-1');
+
+        $response = $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $a['version'], 'location_id' => $this->nachbar]);
+
+        self::assertSame(200, $response->statusCode(), $response->body());
+        $row = $this->loanRow($a['id']);
+        self::assertSame($this->nachbar, (int) $row['borrower_location_id']);
+        self::assertNull($row['contact']);
+        self::assertNull($row['due_back_on']);
+        self::assertNull($row['comment']);
+        self::assertNull($row['returned_at']);
+        $list = self::json($this->api('GET', 'loans'));
+        self::assertSame(['open' => 1, 'overdue' => 0], $list['summary']);
+        self::assertSame('FF Nachbar', $list['loans'][0]['borrower']['name']);
+        $events = self::json($this->api('GET', 'devices/' . $a['id'] . '/events'))['events'];
+        self::assertSame('Verliehen', $events[0]['type_label']);
+
+        // Weiter an einen anderen Leihnehmer: der alte Verleih ist zu, ein neuer offen.
+        $device = self::json($this->api('GET', 'devices/' . $a['id']))['device'];
+        $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $device['version'], 'location_id' => $this->schule]);
+        self::assertSame(1, (int) $this->pdo()->query('SELECT COUNT(*) FROM fe_device_loans WHERE returned_at IS NULL')->fetchColumn());
+        self::assertSame($this->schule, (int) $this->loanRow($a['id'])['borrower_location_id']);
+
+        // Zurück ins Fahrzeug: nicht mehr verliehen, kein neuer Eintrag.
+        $device = self::json($this->api('GET', 'devices/' . $a['id']))['device'];
+        $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $device['version'], 'location_id' => $this->g1]);
+        self::assertSame(0, self::json($this->api('GET', 'loans'))['summary']['open']);
+        self::assertSame(2, (int) $this->pdo()->query('SELECT COUNT(*) FROM fe_device_loans')->fetchColumn());
+    }
+
+    public function testBookingToAFachOfABorrowerAndOnlyAStatusChangeLeaveNoDoubleLoan(): void
+    {
+        $this->enableTasks();
+        $fach = $this->createSubLocation($this->tenantId, $this->nachbar, ['name' => 'Kiste', 'kind' => 'external']);
+        $a = $this->createViaApi('A-1');
+
+        $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $a['version'], 'location_id' => $fach]);
+        $list = self::json($this->api('GET', 'loans'));
+        self::assertSame(1, $list['summary']['open']);
+        self::assertSame('FF Nachbar / Kiste', $list['loans'][0]['borrower']['name']);
+
+        // Nur der Status ändert sich: der Verleih bleibt, kein zweiter.
+        $device = self::json($this->api('GET', 'devices/' . $a['id']))['device'];
+        $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $device['version'], 'status' => 'defective', 'comment' => 'Riss im Glas']);
+        self::assertSame(1, (int) $this->pdo()->query('SELECT COUNT(*) FROM fe_device_loans')->fetchColumn());
+        self::assertSame(1, self::json($this->api('GET', 'loans'))['summary']['open']);
+
+        // Die Aufgabe lässt sich nicht entfernen, solange im Fach etwas verliehen ist.
+        self::assertSame(409, $this->api('POST', 'locations/' . $this->nachbar . '/task', ['task' => null])->statusCode());
+    }
+
+    public function testBulkBookingToABorrowerLendsEachDevice(): void
+    {
+        $this->enableTasks();
+        $a = $this->createViaApi('A-1');
+        $b = $this->createViaApi('B-2');
+
+        $body = self::json($this->api('POST', 'devices/bulk/state', ['devices' => [
+            ['id' => $a['id'], 'version' => $a['version'], 'location_id' => $this->nachbar],
+            ['id' => $b['id'], 'version' => $b['version'], 'location_id' => $this->nachbar],
+        ]]));
+
+        self::assertSame(2, $body['summary']['applied']);
+        self::assertSame(2, self::json($this->api('GET', 'loans'))['summary']['open']);
+    }
+
+    public function testSwapAtABorrowerLendsTheReplacement(): void
+    {
+        $this->enableTasks();
+        $out = $this->createViaApi('A-1');
+        $in = $this->createViaApi('B-2');
+        $this->api('POST', 'loans', ['devices' => self::entries([$out]), 'borrower_location_id' => $this->nachbar]);
+        $out = self::json($this->api('GET', 'devices/' . $out['id']))['device'];
+
+        $response = $this->api('POST', 'devices/swap', [
+            'out' => ['id' => $out['id'], 'version' => $out['version']],
+            'in' => ['id' => $in['id'], 'version' => $in['version']],
+            'out_status' => 'defective',
+            'comment' => 'Riss im Glas',
+        ]);
+
+        self::assertSame(200, $response->statusCode(), $response->body());
+        $row = $this->loanRow($in['id']);
+        self::assertSame($this->nachbar, (int) $row['borrower_location_id']);
+        self::assertNull($row['returned_at']);
+    }
+
+    public function testLendViaLoansStillCreatesExactlyOneLoanWithItsDetails(): void
+    {
+        $this->enableTasks();
+        $a = $this->createViaApi('A-1');
+
+        $this->api('POST', 'loans', ['devices' => self::entries([$a]), 'borrower_location_id' => $this->nachbar, 'contact' => 'Herr Maier']);
+
+        self::assertSame(1, (int) $this->pdo()->query('SELECT COUNT(*) FROM fe_device_loans')->fetchColumn());
+        self::assertSame('Herr Maier', $this->loanRow($a['id'])['contact']);
+    }
+
+    public function testWithoutTheTaskABookingStaysAPlainRebooking(): void
+    {
+        $a = $this->createViaApi('A-1');
+
+        $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $a['version'], 'location_id' => $this->nachbar]);
+
+        self::assertSame(0, (int) $this->pdo()->query('SELECT COUNT(*) FROM fe_device_loans')->fetchColumn());
+        self::assertSame('Umgebucht', self::json($this->api('GET', 'devices/' . $a['id'] . '/events'))['events'][0]['type_label']);
+    }
+
     public function testRejectsBadRequestsWithoutChangingAnything(): void
     {
         $this->enableTasks();

@@ -255,8 +255,10 @@ final readonly class LocationRepository
                 // Verliehene Ausrüstung braucht den Leihnehmer (Phase 2, P2.5): erst zurückbuchen.
                 $open = $this->count(
                     'SELECT COUNT(*) FROM fe_device_loans l JOIN fe_devices d ON d.id = l.device_id AND d.tenant_id = l.tenant_id'
-                    . " WHERE l.tenant_id = ? AND l.borrower_location_id = ? AND l.returned_at IS NULL AND d.status <> 'retired' AND d.location_id = l.borrower_location_id",
-                    [$tenant->id, $id],
+                    . " WHERE l.tenant_id = ? AND l.returned_at IS NULL AND d.status <> 'retired' AND d.location_id = l.borrower_location_id"
+                    // Seit 01.12.2026 auch Verleihe an Fächer des Leihnehmers (Buchung auf einen Leihnehmer legt den Verleih an).
+                    . ' AND (l.borrower_location_id = ? OR l.borrower_location_id IN (SELECT c.id FROM fe_locations c WHERE c.tenant_id = l.tenant_id AND c.parent_id = ?))',
+                    [$tenant->id, $id, $id],
                 );
                 if ($open > 0) {
                     throw DeviceRuleViolationException::because(sprintf('Bei „%s“ %s noch verliehen. Bitte zuerst die Rückgabe buchen.', $name->value, $open === 1 ? 'ist 1 Ausrüstung' : sprintf('sind %d Ausrüstungen', $open)), ['loans' => $open]);

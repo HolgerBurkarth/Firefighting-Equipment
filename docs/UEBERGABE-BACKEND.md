@@ -8,6 +8,27 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-01 – „Buchung auf einen Leihnehmer legt den Verleih an (Variante A)“
+
+Verleih ohne das Fenster „Verleihen“ (Anmerkung Phil, Hattingen; Entscheidung Holger: Variante A; keine Migration, kein neuer
+Status, `ClientApi` unverändert):
+
+- Jede Buchung, die eine Ausrüstung auf einen Standort mit der Aufgabe „Ausgeliehen an“ oder auf ein Fach eines solchen Standorts
+  bringt, legt in derselben Transaktion den Eintrag in `fe_device_loans` an (`DeviceRepository::applyState`,
+  `LoanRepository::isBorrowerTarget`, `lendByBooking`): `POST devices/{id}/state` (auch offline mit `occurred_at`),
+  `POST devices/bulk/state`, `POST devices/swap` (der Ersatz kommt an den Standort beim Leihnehmer) und `reinstate`.
+  Ansprechpartner, „Rückgabe bis“ und Kommentar bleiben leer, `lent_by` = das buchende Konto. Ein anderer offener Verleih der
+  Ausrüstung wird geschlossen. Der Eintrag im Verlauf heißt „Verliehen“ (`action` = `lent`).
+- `POST loans` unverändert (legt den Eintrag selbst an, mit Ansprechpartner usw.); die Rückgabe ohne Anmeldung bucht nie auf
+  einen Leihnehmer.
+- `GET loans`: `borrower.name` eines Verleihs an ein Fach ist der Pfad („FF Nachbar / Kiste“), `borrower.id` die ID des Fachs.
+- `POST locations/{id}/task`: Die Aufgabe „Ausgeliehen an“ lässt sich auch dann nicht entfernen, wenn nur in einem Fach etwas
+  verliehen ist (409 wie bisher).
+- Tests: `LoanTest` (`testBookingToABorrowerCreatesTheLoan`, `testBookingToAFachOfABorrowerAndOnlyAStatusChangeLeaveNoDoubleLoan`,
+  `testBulkBookingToABorrowerLendsEachDevice`, `testSwapAtABorrowerLendsTheReplacement`,
+  `testLendViaLoansStillCreatesExactlyOneLoanWithItsDetails`, `testWithoutTheTaskABookingStaysAPlainRebooking`). CLAUDE.md:
+  "Standorte und Geräte", Verleih.
+
 ## 2026-12-01 – „Rückgabe: mehrere Ausrüstungen als Liste, Vorschläge beim Tippen (returns/suggest) und Kamera-Scan“
 
 Neue öffentliche Route für die Rückgabeseite (Wunsch Feuerwehr, Anmerkungen Phil; keine Migration):

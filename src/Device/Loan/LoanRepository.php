@@ -71,6 +71,35 @@ final readonly class LoanRepository
     }
 
     /**
+     * Leihnehmer eines Ziel-Standorts (01.12.2026, „Variante A“, Hattingen): der Standort selbst, wenn er die Aufgabe
+     * „Ausgeliehen an“ hat, oder ein Fach eines solchen Standorts; sonst null. Aktiv muss er nicht sein (das prüft
+     * die Buchung).
+     */
+    public function isBorrowerTarget(Tenant $tenant, int $locationId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT 1 FROM fe_locations l LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = l.tenant_id'
+            . " WHERE l.id = ? AND l.tenant_id = ? AND (l.task = 'borrower' OR p.task = 'borrower')",
+        );
+        $stmt->execute([$locationId, $tenant->id]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Verleih zu einer gewöhnlichen Buchung auf einen Leihnehmer (01.12.2026, Variante A): in der Transaktion der
+     * Buchung; Ansprechpartner, „Rückgabe bis“ und Kommentar bleiben leer. Ein anderer offener Verleih der
+     * Ausrüstung wird geschlossen (sie hat ihren Leihnehmer verlassen).
+     */
+    public function lendByBooking(Tenant $tenant, int $deviceId, int $locationId, int $userId): void
+    {
+        $this->pdo->prepare('UPDATE fe_device_loans SET returned_at = UTC_TIMESTAMP() WHERE tenant_id = ? AND device_id = ? AND returned_at IS NULL')
+            ->execute([$tenant->id, $deviceId]);
+        $this->pdo->prepare('INSERT INTO fe_device_loans (tenant_id, device_id, borrower_location_id, lent_by) VALUES (?, ?, ?, ?)')
+            ->execute([$tenant->id, $deviceId, $locationId, $userId]);
+    }
+
+    /**
      * Arbeit für DeviceRepository::returnLoaned (Rückgabe, P2.6): der offene Verleih der Ausrüstung muss
      * existieren und sie muss noch beim Leihnehmer stehen; er wird in derselben Transaktion geschlossen.
      *
@@ -260,14 +289,15 @@ final readonly class LoanRepository
     public function listOpen(Tenant $tenant, int $limit): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT l.id, l.device_id, l.borrower_location_id AS borrower_id, b.name AS borrower, l.contact, l.due_back_on, l.comment,'
+            "SELECT l.id, l.device_id, l.borrower_location_id AS borrower_id, IF(pb.id IS NULL, b.name, CONCAT(pb.name, ' / ', b.name)) AS borrower, l.contact, l.due_back_on, l.comment,"
             . " l.lent_at, l.lent_by AS lent_by_id, IF(u.status = 'deleted', CONCAT('Gelöschter Benutzer #', u.id), COALESCE(NULLIF(u.display_name, ''), u.name)) AS lent_by_name"
             . ' FROM fe_device_loans l'
             . ' JOIN fe_devices d ON d.id = l.device_id AND d.tenant_id = l.tenant_id'
             . ' JOIN fe_locations b ON b.id = l.borrower_location_id AND b.tenant_id = l.tenant_id'
+            . ' LEFT JOIN fe_locations pb ON pb.id = b.parent_id AND pb.tenant_id = b.tenant_id'
             . ' JOIN fe_users u ON u.id = l.lent_by AND u.tenant_id = l.tenant_id'
             . ' WHERE l.tenant_id = ? AND ' . self::OPEN
-            . ' ORDER BY NATURAL_SORT_KEY(b.name), l.due_back_on IS NULL, l.due_back_on, l.id LIMIT ' . $limit,
+            . " ORDER BY NATURAL_SORT_KEY(IF(pb.id IS NULL, b.name, CONCAT(pb.name, ' / ', b.name))), l.due_back_on IS NULL, l.due_back_on, l.id LIMIT " . $limit,
         );
         $stmt->execute([$tenant->id]);
 
