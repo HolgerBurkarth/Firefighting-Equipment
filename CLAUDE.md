@@ -1528,7 +1528,7 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   Teil von `test:e2e`). Bildschirmfotos der gebauten App gegen die API-Attrappe mit erfundenen Beispieldaten
   (Feuerwehr Musterstadt, Anna Beispiel), nie echte Daten; Markierungen (Rahmen mit Nummer) setzt `shoot` aus den
   Positionen der Elemente. Rechte der Rollen Gerätewart und Geräteträger wie in docs/MERKBLATT-EINRICHTUNG-PHASE-2.md,
-  Abschnitt 6 (`RIGHTS` im Spec). Nach Änderungen an den gezeigten Seiten neu erzeugen und die PDFs committen.
+  Abschnitt 6 (`RIGHTS` im Spec). Nach Änderungen an den gezeigten Seiten neu erzeugen und die PDFs committen. Seit 01.12.2026 ist `anleitung-admin.pdf` die Gesamtanleitung (Wunsch Holger): Inhaltsverzeichnis mit Seitenzahlen und fünf Kapiteln (Erste Schritte, Am Handy buchen, Ausrüstung verwalten, Verleih und Rückgabe, Feuerwehr einrichten), Schritte als „2.3“, jedes Kapitel auf neuer Seite mit Kopf (`Chapter`, `chapters` in `guide.ts` bzw. `GuideSpec`); die Anleitungen für Benutzer, Geräteträger und Gerätewart bleiben Auszüge ohne Kapitel.
 - Bedienziele (seit 12.11.2026, U3): Auswahlpunkte und Kästchen liegen in einem `<label class="check">` (mindestens 44 × 44 px, die gewählte Zeile hinterlegt, Symbol 24 px); Tests prüfen die tippbare Fläche mit `smallTargets` (`tests/e2e/support/layout.ts`: Fläche = `<label>` des Elements, sonst `[data-row-target]`, sonst es selbst).
 - Regel für ALLE Formulare: ungespeicherte Eingaben über `useUnsavedInput(() => …)`
   (`src/runtime/unsavedInput.ts`) melden: true, solange etwas eingegeben und nicht gespeichert ist;

@@ -32,7 +32,7 @@ import {
 } from '../e2e/support/devices';
 import { deviceTypeJson } from '../e2e/support/masterData';
 import { CURRENT_SESSION_ONLY } from '../e2e/support/profile';
-import { DESKTOP, PHONE, renderGuide, shoot, type Step } from './guide';
+import { DESKTOP, PHONE, renderGuide, shoot, type Chapter, type Step } from './guide';
 
 /**
  * Anleitungen je Rolle (Runde 14, Punkt 4). Die App läuft wie in den Browser-Tests gegen den Build, die
@@ -947,10 +947,10 @@ const poster: Build = async (page) => {
     };
 };
 
-const adminNote: Build = () =>
+const roles: Build = () =>
     Promise.resolve({
-        title: 'Wartung, Verleih, Sollbestand und Standorte',
-        text: 'Alles zu Wartung, Verleih, Rückgaben, Sollbestand und Standorten steht in der Anleitung für Gerätewarte. Als Admin haben Sie dieselben Seiten.',
+        title: 'Wer macht was?',
+        text: 'Geräteträger buchen Ausrüstung am Handy um, melden sie benutzt oder tauschen sie (Kapitel 2). Gerätewarte pflegen die Ausrüstung, kümmern sich um Wartung und Sollbestand (Kapitel 3) sowie um Verleih und Rückgaben (Kapitel 4); wer Ausrüstung zurückbringt, braucht dafür kein Konto. Admins richten die Feuerwehr ein: Benutzer, Einladungen, Aushänge und Einstellungen (Kapitel 5). Als Admin dürfen Sie alles; welche Seiten andere sehen, legt ihre Rolle fest. Dieses Heft enthält deshalb alle Abläufe; die Anleitungen für Benutzer, Geräteträger und Gerätewarte sind Auszüge daraus.',
         shot: null,
     });
 
@@ -1161,13 +1161,21 @@ const accountSwitch: Build = async (page) => {
 
 // --- Anleitungen -------------------------------------------------------------------------------------
 
+interface ChapterSpec {
+    readonly title: string;
+    readonly intro: string;
+    readonly steps: readonly Build[];
+}
+
 interface GuideSpec {
     readonly role: Role;
     readonly file: string;
     readonly title: string;
     readonly intro: string;
     readonly can: readonly string[];
-    readonly steps: readonly Build[];
+    readonly steps?: readonly Build[];
+    /** Gesamtanleitung mit Kapiteln (Admin, seit 01.12.2026). */
+    readonly chapters?: readonly ChapterSpec[];
 }
 
 const GUIDES: readonly GuideSpec[] = [
@@ -1234,34 +1242,49 @@ const GUIDES: readonly GuideSpec[] = [
         role: 'admin',
         file: 'anleitung-admin.pdf',
         title: 'Admin',
-        intro: 'Die Feuerwehr einrichten: Benutzer, Einladungen, Aushänge und Einstellungen.',
+        intro: 'Die vollständige Anleitung: alle Abläufe der App, vom Buchen am Handy bis zur Einrichtung der Feuerwehr.',
         can: [
-            'Alles, was Gerätewarte können (siehe deren Anleitung)',
-            'Die Admin-Konsole auch am Handy finden',
-            'Viele Ausrüstungen auf einmal umbuchen, per CSV importieren',
-            'Benutzer freischalten, bearbeiten und Rollen zuweisen',
-            'Einladungscodes erzeugen und Aushänge drucken',
-            'Einstellungen: Farbe, Logo und Mails',
-            'Claude-Zugang je Konto, Konto wechseln',
+            'Kapitel 1 – Erste Schritte: Zugang, Anmelden, Konsole am Handy, Profil',
+            'Kapitel 2 – Am Handy buchen (Geräteträger): suchen, umbuchen, benutzt melden, tauschen, ohne Netz',
+            'Kapitel 3 – Ausrüstung verwalten (Gerätewart): Liste, neue Ausrüstung, CSV, Wartung, Sollbestand, Protokoll',
+            'Kapitel 4 – Verleih und Rückgabe: verleihen, Rückgabe am Handy, Rückgaben bearbeiten, Aushang',
+            'Kapitel 5 – Feuerwehr einrichten (Admin): Benutzer, Einladungen, Einstellungen, Claude, Konto wechseln',
         ],
-        steps: [
-            invitationAccept,
-            login,
-            phoneConsole,
-            offline,
-            dashboard,
-            deviceList,
-            newDevice,
-            bulkRebook,
-            csvImport,
-            adminNote,
-            users,
-            userEdit,
-            codes,
-            poster,
-            settings,
-            claude,
-            accountSwitch,
+        chapters: [
+            {
+                title: 'Erste Schritte',
+                intro: 'Für alle: Zugang einrichten, anmelden und sich in der App zurechtfinden.',
+                steps: [roles, invitationAccept, login, phoneConsole, profile],
+            },
+            {
+                title: 'Am Handy buchen',
+                intro: 'Für Geräteträger und alle, die Ausrüstung bewegen: suchen, umbuchen, benutzt melden und tauschen, auch ohne Netz.',
+                steps: [search, rebook, usedKeeper, swap, offline, terms],
+            },
+            {
+                title: 'Ausrüstung verwalten',
+                intro: 'Für Gerätewarte: den Bestand im Blick behalten, Ausrüstung anlegen und ändern, Wartung und Sollbestand.',
+                steps: [
+                    dashboard,
+                    deviceList,
+                    newDevice,
+                    bulkRebook,
+                    csvImport,
+                    maintenance,
+                    stock,
+                    notices,
+                ],
+            },
+            {
+                title: 'Verleih und Rückgabe',
+                intro: 'Für Gerätewarte und Boten: Ausrüstung verleihen und ohne Anmeldung über den Aushang zurückgeben.',
+                steps: [loans, lend, returnPhone, returns, posterReturn],
+            },
+            {
+                title: 'Feuerwehr einrichten',
+                intro: 'Für Admins: Benutzer freischalten, Einladungen und Aushänge, Erscheinungsbild und Mails.',
+                steps: [users, userEdit, codes, poster, settings, claude, accountSwitch],
+            },
         ],
     },
 ];
@@ -1281,15 +1304,23 @@ for (const guide of GUIDES) {
                 route.fulfill({ status: 200, contentType: 'image/png', body: APP_ICON }),
             );
             const steps: Step[] = [];
-            for (const build of guide.steps) {
+            for (const build of guide.steps ?? []) {
                 steps.push(await build(page));
+            }
+            const chapters: Chapter[] = [];
+            for (const chapter of guide.chapters ?? []) {
+                const built: Step[] = [];
+                for (const build of chapter.steps) {
+                    built.push(await build(page));
+                }
+                chapters.push({ title: chapter.title, intro: chapter.intro, steps: built });
             }
             const out = await renderGuide(page, {
                 file: guide.file,
                 role: guide.title,
                 intro: guide.intro,
                 can: guide.can,
-                steps,
+                ...(guide.chapters === undefined ? { steps } : { chapters }),
             });
             expect(out).toContain(guide.file);
         });
