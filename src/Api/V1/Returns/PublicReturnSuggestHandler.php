@@ -17,8 +17,8 @@ use FirefightingEquipment\Http\RequestHandler;
 
 /**
  * Vorschläge beim Tippen auf der Rückgabeseite (01.12.2026, Wunsch Feuerwehr; `Access::Public`, nur unter Städten):
- * `POST returns/suggest {key, q}` → `{suggestions: [{identifier, device_type}]}`, höchstens `MAX_SUGGESTIONS`,
- * nur verliehene Ausrüstung (`LoanRepository::suggestLoaned`), nur Nummer und Typ. Bremse wie die übrigen Anfragen
+ * `POST returns/suggest {key, q}` → `{suggestions: [{identifier, device_type, tier}]}`, höchstens `MAX_SUGGESTIONS`,
+ * nur verliehene Ausrüstung (`LoanRepository::suggestLoaned`), nur Nummer, Typ und Stufe der Übereinstimmung. Bremse wie die übrigen Anfragen
  * der Rückgabe: gesperrt → 429; ein ungültiger Schlüssel zählt als Fehlversuch, ein leeres Ergebnis nicht (Tippen).
  */
 final readonly class PublicReturnSuggestHandler implements RequestHandler

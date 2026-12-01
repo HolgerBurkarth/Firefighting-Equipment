@@ -331,6 +331,23 @@ test.describe('Verleih mit Recht „Ändern“', () => {
         await expect(suggestions.first()).toContainText('M1');
     });
 
+    test('Verleihen: Enter mit einem Teil der Nummer nimmt den einzigen Treffer, bei mehreren antippen', async ({
+        page,
+    }) => {
+        await page.goto('/firefighting/test/verleih');
+        await page.getByTestId('lend-open').click();
+        const dialog = page.getByTestId('form-dialog');
+        await dialog.getByTestId('lend-code').fill('1');
+        await dialog.getByTestId('lend-code').press('Enter');
+        await expect(dialog.getByTestId('lend-list')).toContainText('M1');
+        await expect(dialog.getByTestId('lend-code')).toHaveValue('');
+
+        await dialog.getByTestId('lend-code').fill('m');
+        await dialog.getByTestId('lend-add').click();
+        // Nur noch M2 passt (M1 steht in der Liste).
+        await expect(dialog.getByTestId('lend-list').getByRole('listitem')).toHaveCount(2);
+    });
+
     test('Verleihen: mit der Kamera mehrere Codes nacheinander', async ({ page }) => {
         await fakeCamera(page, {
             kind: 'codes',

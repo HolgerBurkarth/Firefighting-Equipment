@@ -145,7 +145,9 @@ final class ReturnTest extends DeviceApiTestCase
         self::assertSame(200, $response->statusCode(), $response->body());
         // Nicht verliehenes M 12 B fehlt; genaue Zahl vor „beginnt mit“.
         self::assertSame(['M12', 'MA 12', 'HRT 120'], $names(self::json($response)));
-        self::assertSame(['identifier' => 'M12', 'device_type' => 'Atemschutzmaske'], self::json($response)['suggestions'][0]);
+        self::assertSame(['identifier' => 'M12', 'device_type' => 'Atemschutzmaske', 'tier' => 2], self::json($response)['suggestions'][0]);
+        self::assertSame([2, 2, 3], array_column(self::json($response)['suggestions'], 'tier'));
+        self::assertSame([1], array_column(self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => 'ma12']))['suggestions'], 'tier'));
         self::assertSame(['HRT 16', 'HRT 120'], $names(self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => 'hrt 1']))));
         self::assertSame(['MA 12'], $names(self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => 'ABC-77']))));
         self::assertSame([], $names(self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => '  ']))));

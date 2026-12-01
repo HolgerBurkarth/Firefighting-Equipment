@@ -136,6 +136,33 @@ export function conditionLabel(value: string): string {
     return RETURN_CONDITIONS.find((entry) => entry.value === value)?.label ?? value;
 }
 
+/**
+ * Enter mit einer Nummer, die es so nicht gibt (Anmerkung Phil, 01.12.2026: „12“ statt „MA 12“): die Ausrüstung der
+ * besten Stufe der gestuften Suche; genau eine → übernehmen, mehrere → antippen lassen, keine → wie bisher.
+ */
+export function lendBestMatches(
+    devices: readonly DeviceListItem[],
+    query: string,
+    chosenIds: readonly number[],
+): DeviceListItem[] {
+    const ranked = rankDevices(devices, query).filter(
+        (entry) => entry.device.status !== 'retired' && !chosenIds.includes(entry.device.id),
+    );
+    const best = ranked[0]?.tier;
+    return ranked.filter((entry) => entry.tier === best).map((entry) => entry.device);
+}
+
+/** Die Vorschläge der besten Stufe (Rückgabeseite, Stufe vom Server). */
+export function bestSuggestions<T extends { readonly tier: number }>(list: readonly T[]): T[] {
+    const best = Math.min(...list.map((entry) => entry.tier));
+    return list.filter((entry) => entry.tier === best);
+}
+
+/** Meldung, wenn mehrere Ausrüstungen gleich gut zur Eingabe passen. */
+export function chooseText(query: string, count: number): string {
+    return `${String(count)} Ausrüstungen passen zu „${query}“ – bitte unten antippen.`;
+}
+
 /** Höchstens so viele Vorschläge zeigt „Verleihen“ unter dem Nummernfeld. */
 export const LEND_SUGGESTION_LIMIT = 6;
 

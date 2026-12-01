@@ -229,12 +229,18 @@ describe('Rückgabe: Link und Eingabe', () => {
 
     it('Vorschläge: nur Nummer und Typ, falsche Antwort ist ein Fehler', async () => {
         const ok = respond(200, {
-            suggestions: [{ identifier: 'M12', device_type: 'Maske' }],
+            suggestions: [
+                { identifier: 'M12', device_type: 'Maske', tier: 2 },
+                { identifier: 'M120', device_type: 'Maske' },
+            ],
         });
         const result = await suggestReturn('K', '12', ok.fetch);
         expect(ok.requests[0]?.url).toMatch(/\/api\/v1\/returns\/suggest$/);
         expect(ok.requests[0]?.body).toEqual({ key: 'K', q: '12' });
-        expect(result.ok && result.data).toEqual([{ identifier: 'M12', deviceType: 'Maske' }]);
+        expect(result.ok && result.data).toEqual([
+            { identifier: 'M12', deviceType: 'Maske', tier: 2 },
+            { identifier: 'M120', deviceType: 'Maske', tier: 4 },
+        ]);
         const bad = await suggestReturn('K', '12', respond(200, { suggestions: [{}] }).fetch);
         expect(bad.ok).toBe(false);
     });

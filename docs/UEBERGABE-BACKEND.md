@@ -8,6 +8,12 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-01 – „Enter mit einem Teil der Nummer nimmt den einzigen Treffer (Verleihen, Rückgabe)“
+
+- `POST returns/suggest`: jeder Vorschlag hat zusätzlich `tier` (1 Nummer bzw. Scan-Code genau, 2 eine Zahl der Nummer genau,
+  3 Nummer oder ein Teil beginnt damit, 4 irgendwo). Nur eine Erweiterung; die App übernimmt bei Enter mit „12“ den
+  einzigen Vorschlag der besten Stufe (fehlt das Feld: 4). Tests `ReturnTest::testSuggestListsOnlyLentEquipmentRankedLikeTheSearch`.
+
 ## 2026-12-01 – „Werkstatt: „einsatzbereit“ beim Hineinbuchen gesperrt (Server lehnt ab, offline „in Wartung“)“
 
 Anmerkung Phil (M09 „einsatzbereit“ in „ASW TUT“ gebucht); keine Migration, keine neue Route:

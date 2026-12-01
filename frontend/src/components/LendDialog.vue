@@ -9,7 +9,13 @@ import { MAX_COMMENT_LENGTH } from '../data/booking';
 import type { BulkRun } from '../data/deviceBulk';
 import { DATE_MAX, DATE_MIN, dateProblem, parseDateInput } from '../data/deviceForm';
 import { localDateKey } from '../data/changeTime';
-import { lendProblem, lendSuggestions, type LendCandidate } from '../data/loans';
+import {
+    chooseText,
+    lendBestMatches,
+    lendProblem,
+    lendSuggestions,
+    type LendCandidate,
+} from '../data/loans';
 import { useNow } from '../runtime/now';
 import { useUnsavedInput } from '../runtime/unsavedInput';
 import AppSelect, { type SelectOption } from './AppSelect.vue';
@@ -182,6 +188,38 @@ async function addByCode(text: string): Promise<AddOutcome> {
     return found.data === null ? { added: false, message: NOT_FOUND } : addById(found.data.id);
 }
 
+/**
+ * Getippt und Enter bzw. „Hinzufügen“: zuerst genau (Nummer oder Scan-Code), sonst die beste Stufe der Vorschläge:
+ * genau eine Ausrüstung → übernehmen („12“ → MA 12), mehrere → antippen lassen (Anmerkung Phil, 01.12.2026).
+ */
+async function addTyped(text: string): Promise<AddOutcome> {
+    const found = await deviceStore.findByCode(text);
+    if (!found.ok) {
+        return { error: found.error };
+    }
+    if (found.data !== null) {
+        return addById(found.data.id);
+    }
+    let source: readonly DeviceListItem[] = deviceStore.state.devices;
+    if (deviceStore.state.mode === 'server') {
+        const result = await deviceStore.searchServer(text, 50);
+        source = result.ok ? result.data.hits : [];
+    }
+    const matches = lendBestMatches(
+        source,
+        text,
+        candidates.value.map((entry) => entry.id),
+    );
+    const [only] = matches;
+    if (only !== undefined && matches.length === 1) {
+        return addById(only.id);
+    }
+    return {
+        added: false,
+        message: matches.length > 1 ? chooseText(text, matches.length) : NOT_FOUND,
+    };
+}
+
 async function runAdd(task: () => Promise<AddOutcome>): Promise<void> {
     if (looking.value || busy.value) {
         return;
@@ -202,7 +240,7 @@ async function runAdd(task: () => Promise<AddOutcome>): Promise<void> {
 
 function addCode(): Promise<void> {
     const text = code.value.trim();
-    return text === '' ? Promise.resolve() : runAdd(() => addByCode(text));
+    return text === '' ? Promise.resolve() : runAdd(() => addTyped(text));
 }
 
 function pick(device: DeviceListItem): Promise<void> {

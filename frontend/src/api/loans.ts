@@ -413,6 +413,8 @@ export function postReturn(
 export interface ReturnSuggestion {
     readonly identifier: string;
     readonly deviceType: string;
+    /** Stufe der Übereinstimmung (1 genau … 4 irgendwo); fehlt beim älteren Server = 4. */
+    readonly tier: number;
 }
 
 function parseReturnSuggestions(json: unknown): readonly ReturnSuggestion[] | null {
@@ -428,7 +430,12 @@ function parseReturnSuggestions(json: unknown): readonly ReturnSuggestion[] | nu
         ) {
             return null;
         }
-        suggestions.push({ identifier: entry['identifier'], deviceType: entry['device_type'] });
+        const tier = entry['tier'];
+        suggestions.push({
+            identifier: entry['identifier'],
+            deviceType: entry['device_type'],
+            tier: typeof tier === 'number' && Number.isInteger(tier) ? tier : 4,
+        });
     }
     return suggestions;
 }
