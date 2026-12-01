@@ -112,15 +112,28 @@ export const RETURN_CONDITIONS = [
     { value: 'defective', label: 'Defekt' },
 ] as const;
 
-/** Problem der Eingabe auf der öffentlichen Rückgabeseite oder null. */
-export function returnProblem(code: string, name: string): string | null {
+/**
+ * Problem vor „Alle zurückgeben“ auf der öffentlichen Rückgabeseite oder null: Name fehlt bzw. zu lang, keine
+ * Ausrüstung in der Liste.
+ */
+export function returnProblem(name: string, count: number): string | null {
     if (name.trim() === '') {
         return 'Bitte geben Sie Ihren Namen ein.';
     }
     if (Array.from(name.trim()).length > 100) {
         return 'Der Name darf höchstens 100 Zeichen lang sein.';
     }
-    return code.trim() === '' ? 'Bitte geben Sie die Nummer der Ausrüstung ein.' : null;
+    return count === 0 ? 'Bitte fügen Sie mindestens eine Ausrüstung hinzu.' : null;
+}
+
+/** Beschriftung des Knopfs zum Senden: „Zurückgeben“ bzw. „Alle zurückgeben (3)“. */
+export function returnSubmitLabel(count: number): string {
+    return count <= 1 ? 'Zurückgeben' : `Alle zurückgeben (${String(count)})`;
+}
+
+/** Bezeichnung eines Zustands wie die Knöpfe der Rückgabeseite. */
+export function conditionLabel(value: string): string {
+    return RETURN_CONDITIONS.find((entry) => entry.value === value)?.label ?? value;
 }
 
 /** Höchstens so viele Vorschläge zeigt „Verleihen“ unter dem Nummernfeld. */

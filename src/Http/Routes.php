@@ -63,6 +63,7 @@ use FirefightingEquipment\Api\V1\Roles\RoleAction;
 use FirefightingEquipment\Api\V1\Loans\LoanLendHandler;
 use FirefightingEquipment\Api\V1\Loans\LoanListHandler;
 use FirefightingEquipment\Api\V1\Returns\PublicReturnHandler;
+use FirefightingEquipment\Api\V1\Returns\PublicReturnSuggestHandler;
 use FirefightingEquipment\Api\V1\Stock\StockHandler;
 use FirefightingEquipment\Api\V1\Returns\ReturnPointHandler;
 use FirefightingEquipment\Api\V1\Returns\ReturnProcess;
@@ -198,6 +199,7 @@ final class Routes
             ->add('POST', 'api/v1/auth/invitation/accept', Access::Public, new InvitationAcceptHandler())
             // Rückgabe ohne Anmeldung (Phase 2, P2.6): der geheime Schlüssel des Aushangs ist der Nachweis.
             ->add('POST', 'api/v1/returns/check', Access::Public, new PublicReturnHandler(check: true))
+            ->add('POST', 'api/v1/returns/suggest', Access::Public, new PublicReturnSuggestHandler())
             ->add('POST', 'api/v1/returns', Access::Public, new PublicReturnHandler(check: false))
             ->add('GET', 'api/v1/auth/notifications', $action(Action::MailLog), new NotificationSettingsHandler(update: false))
             ->add('POST', 'api/v1/auth/notifications', $action(Action::MailLog), new NotificationSettingsHandler(update: true))

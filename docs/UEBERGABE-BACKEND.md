@@ -8,6 +8,21 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-01 – „Rückgabe: mehrere Ausrüstungen als Liste, Vorschläge beim Tippen (returns/suggest) und Kamera-Scan“
+
+Neue öffentliche Route für die Rückgabeseite (Wunsch Feuerwehr, Anmerkungen Phil; keine Migration):
+
+- `POST returns/suggest {key, q}` (`Access::Public`, nur unter Städten, `PublicReturnSuggestHandler`) →
+  `{suggestions: [{identifier, device_type}]}`: höchstens 8 (`MAX_SUGGESTIONS`) VERLIEHENE Ausrüstungen, deren Nummer
+  (Leerzeichen und Groß-/Kleinschreibung egal) den Text enthält oder deren Scan-Code genau passt
+  (`LoanRepository::suggestLoaned`); geordnet wie die Suche der App (genau, Zahl der Nummer, beginnt mit, enthält; je Stufe
+  natürlich nach Nummer). Nur Nummer und Typ, nichts sonst. Unbekannte Felder oder fehlendes `q` → 400.
+- Bremse wie die übrigen Rückgabe-Anfragen (`PublicReturnThrottle`): gesperrt → 429; ein ungültiger Schlüssel zählt als
+  Fehlversuch (400), ein leeres Ergebnis nicht (Tippen erzeugt viele Anfragen).
+- `returns/check` und `returns` unverändert; die App sendet mehrere Rückgaben nacheinander über `POST returns`.
+- Tests: `ReturnTest` (`testSuggestListsOnlyLentEquipmentRankedLikeTheSearch`, `testSuggestShowsAtMostEightAndNeedsAValidKey`,
+  `testSuggestIsThrottledLikeTheOtherReturnRequests`), `TenantRoutePermissionsTest`. CLAUDE.md: "Standorte und Geräte", Rückgabe.
+
 ## 2026-11-16 – „Claude-Zugang je Stadt freischaltbar (T17)“
 
 Claude-Zugang je Stadt statt fest nur `test` (Entscheidung Holger 16.11.2026, T17):

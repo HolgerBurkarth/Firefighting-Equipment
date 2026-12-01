@@ -116,6 +116,73 @@ final readonly class LoanRepository
         return is_array($row) ? ['id' => (int) $row['id'], 'identifier' => (string) $row['identifier'], 'device_type' => (string) $row['type_name']] : null;
     }
 
+    /** Höchstens so viele Kandidaten liest `suggestLoaned` aus der Datenbank, bevor es ordnet. */
+    private const int SUGGEST_CANDIDATES = 200;
+
+    /**
+     * Vorschläge für die Rückgabe ohne Anmeldung (01.12.2026): verliehene Ausrüstung, deren Nummer (Leerzeichen und
+     * Groß-/Kleinschreibung egal) den Text enthält oder deren Scan-Code genau passt. Geordnet wie die Suche der App
+     * (gekürzt): 1 Nummer bzw. Scan-Code genau, 2 eine Zahl der Nummer genau („12“ → MA 12, M12), 3 Nummer oder ein
+     * Teil beginnt damit, 4 irgendwo; innerhalb einer Stufe natürlich nach Nummer. Nur Nummer und Typ.
+     *
+     * @return list<array{identifier: string, device_type: string}>
+     */
+    public function suggestLoaned(Tenant $tenant, string $query, int $limit): array
+    {
+        $query = trim($query);
+        if ($query === '' || mb_strlen($query) > 200 || !mb_check_encoding($query, 'UTF-8')) {
+            return [];
+        }
+        $compact = (string) preg_replace('/\s+/u', '', $query);
+        $pattern = '%' . addcslashes($compact, '%_\\'). '%';
+        $stmt = $this->pdo->prepare(
+            'SELECT d.identifier, d.scan_code, t.name AS type_name FROM fe_device_loans l'
+            . ' JOIN fe_devices d ON d.id = l.device_id AND d.tenant_id = l.tenant_id'
+            . ' JOIN fe_device_types t ON t.id = d.device_type_id AND t.tenant_id = d.tenant_id'
+            . ' WHERE l.tenant_id = ? AND ' . self::OPEN
+            . " AND (REPLACE(d.identifier_key, ' ', '') LIKE REPLACE(LOWER(?), 'ẞ', 'ß') OR d.scan_code = ?)"
+            . ' ORDER BY d.id LIMIT ' . self::SUGGEST_CANDIDATES,
+        );
+        $stmt->execute([$tenant->id, $pattern, $query]);
+        $key = mb_strtolower($compact);
+        $ranked = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $identifier = (string) $row['identifier'];
+            $ranked[] = [
+                'tier' => self::suggestTier($identifier, $row['scan_code'] === $query, $key),
+                'identifier' => $identifier,
+                'device_type' => (string) $row['type_name'],
+            ];
+        }
+        usort($ranked, static fn (array $a, array $b): int => $a['tier'] <=> $b['tier'] ?: strnatcasecmp($a['identifier'], $b['identifier']));
+
+        return array_map(
+            static fn (array $entry): array => ['identifier' => $entry['identifier'], 'device_type' => $entry['device_type']],
+            array_slice($ranked, 0, $limit),
+        );
+    }
+
+    private static function suggestTier(string $identifier, bool $scanCodeMatches, string $key): int
+    {
+        $compact = mb_strtolower((string) preg_replace('/\s+/u', '', $identifier));
+        if ($compact === $key || $scanCodeMatches) {
+            return 1;
+        }
+        $withoutZeros = static fn (string $value): string => ltrim($value, '0') === '' ? '0' : ltrim($value, '0');
+        if (preg_match('/^\d+$/', $key) === 1) {
+            preg_match_all('/\d+/', $identifier, $numbers);
+            if (in_array($withoutZeros($key), array_map($withoutZeros, $numbers[0]), true)) {
+                return 2;
+            }
+        }
+        $parts = preg_split('/[\s\-\/.]+/u', mb_strtolower($identifier), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (str_starts_with($compact, $key) || array_any($parts, static fn (string $part): bool => str_starts_with($part, $key))) {
+            return 3;
+        }
+
+        return 4;
+    }
+
     /**
      * Ausrüstung, die zu Nummer (Leerzeichen und Groß-/Kleinschreibung egal) oder Scan-Code gehört, nicht verliehen
      * ist und gerade in der Rückgabe `$locationId` steht: „schon zurückgegeben“ (U1). Nur Nummer und Zeit der
