@@ -5,10 +5,11 @@ import {
     germanDate,
     groupLoans,
     lendProblem,
+    lendSuggestions,
     loansSummary,
     loansTile,
 } from '../../src/data/loans';
-import { deviceJson } from './support/devices';
+import { device, deviceJson } from './support/devices';
 import { respond } from './support/fetch';
 
 function loanJson(id: number, borrower: { id: number; name: string }, overrides = {}) {
@@ -146,5 +147,35 @@ describe('Verleih: Texte und Gruppen', () => {
         expect(lendProblem(one, '', '')).toContain('Leihnehmer');
         expect(lendProblem(one, '5', 'x'.repeat(101))).toContain('100 Zeichen');
         expect(lendProblem(one, '5', 'Herr Maier')).toBeNull();
+    });
+});
+
+describe('lendSuggestions', () => {
+    const list = [
+        device(1, { identifier: 'HRT 120' }),
+        device(2, { identifier: 'M12' }),
+        device(3, { identifier: 'MA 12' }),
+        device(4, { identifier: 'M5' }),
+        device(5, { identifier: 'M120', status: 'retired' }),
+    ];
+
+    it('ordnet wie die Suche: genaue Zahl vor Anfang und Teil', () => {
+        expect(lendSuggestions(list, '12', []).map((entry) => entry.identifier)).toEqual([
+            'M12',
+            'MA 12',
+            'HRT 120',
+        ]);
+    });
+
+    it('lässt Ausrüstung der Liste und ausgesonderte weg', () => {
+        expect(lendSuggestions(list, '12', [2]).map((entry) => entry.identifier)).toEqual([
+            'MA 12',
+            'HRT 120',
+        ]);
+    });
+
+    it('zeigt ohne Eingabe nichts und höchstens die Grenze', () => {
+        expect(lendSuggestions(list, '  ', [])).toEqual([]);
+        expect(lendSuggestions(list, 'm', [], 2)).toHaveLength(2);
     });
 });

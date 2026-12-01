@@ -603,7 +603,10 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   Buchstaben einer neueren Node-Version, die in der Datei fehlen). Änderungen an `identifier_key`
   daher immer mit `identifierKey` und neuen Fällen.
 - Code scannen (`CodeScanner` in `src/components/`, KONZEPT.md Entscheidungen 17 und 27; auch in
-  „Code zuordnen“ des Gerätedetails, Hinweis nach dem Lesen per `detectedText`): Knopf
+  „Code zuordnen“ des Gerätedetails, Hinweis nach dem Lesen per `detectedText`; Dauer-Scan seit 01.12.2026 mit
+  `continuous`: Kamera bleibt an, jeder neue Code meldet `detected`, derselbe erst wieder nach `REPEAT_PAUSE_MS` = 2 s ohne
+  ihn im Bild, Rückmeldung des Aufrufers per `message`/`messageError` (`scanner-message`), Knopf `closeLabel` „Fertig“;
+  Testattrappe `fakeCamera` mit `kind: 'codes'` und `showCode`): Knopf
   „Code scannen“ unter dem Suchfeld; der Scanner ist eine Ansicht von „Suchen“ über `?scannen=1`
   (wie die Standortwahl: Zurück-Knopf schließt nur ihn, `closeQueryView`), bildschirmfüllend
   (`Teleport` nach `body`, `role="dialog"`, Kopfzeile `FocusHeader` „Scanner schließen“, „Abbrechen“,
@@ -2897,7 +2900,10 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   „Ausgeliehen an“ lässt sich von einem Standort nicht entfernen, solange dort Ausrüstung verliehen ist (409).
   Tests `LoanTest`. Der Verlauf nennt einen Verleih „Verliehen“ (`DeviceEvent::$lent`, seit Runde 13 aus der gespeicherten Spalte `fe_device_events.action` = `lent`, Migration 0065, `EventAction`; nur Standort, kein Status; auch in CSV, „Letzte Aktivitäten", Log-Mail und Claude-Werkzeugen). Die Bezeichnung hängt NICHT mehr von der heutigen Aufgabe des Standorts ab: Schaltet eine Stadt die Aufgabe ab, heißt der Eintrag weiter „Verliehen“; Einträge aus der Zeit vor der Spalte (NULL) heißen „Umgebucht“. `action` wird nur für den Verleih gesetzt (`DeviceStateChange::$action`, `LoanLendHandler`); Rückgabe (Konto fehlt), „Benutzt gemeldet“ (Zielstatus) und Tausch (`swap_id`) beruhen schon auf gespeicherten Angaben, daher dafür kein Wert (CHECK erlaubt bisher nur `lent`, nur bei `state_changed`). Frontend: `LoansPage` (nach einer Aktion zeigt die Seite bis zum neuen Stand „Liste wird aktualisiert …“ statt des alten, womöglich leeren Stands; Meldung „N Ausrüstungen an „X“ verliehen.“; `verleih`, Menü „Verleih“ mit rotem Zähler der überfälligen
   Rückgaben, `PAGE_RIGHTS.loans`), `LendDialog` (Nummer oder Scan-Code per Enter hinzufügen, Leihnehmer, Ansprechpartner,
-  „Rückgabe bis“, Kommentar), `src/api/loans.ts`, `src/data/loans.ts`, `lendEquipment` in `src/data/index.ts`,
+  „Rückgabe bis“, Kommentar; seit 01.12.2026 Vorschläge beim Tippen `lend-suggestion` aus `lendSuggestions` in
+  `src/data/loans.ts`, gestuft wie „Suchen“ über `rankDevices`, ohne Ausrüstung der Liste, höchstens 6, im Modus `server`
+  300 ms nach dem letzten Tastendruck per `searchServer`; „Mit der Kamera scannen“ `lend-scan` öffnet `CodeScanner` mit
+  `continuous`, das Fenster ist solange verborgen, jeder Code kommt in die Liste, Rückmeldung unter dem Bild, „Fertig“), `src/api/loans.ts`, `src/data/loans.ts`, `lendEquipment` in `src/data/index.ts`,
   Kachel „Verliehen“ im Dashboard (`AdminOverview.loans`, nur mit dem Bereich). „Rückgabe bis“ in der Vergangenheit zeigt
   „Dieses Datum liegt in der Vergangenheit.“ (`due-past`, nur ein Hinweis, G6, 23.11.2026). Tests `loans.spec.ts` (Browser, Unit).
 - Rückgabe (Phase 2, P2.6, Runde 9; Plan 3.4): Migrationen 0056 `fe_return_points` (je Standort mit der Aufgabe

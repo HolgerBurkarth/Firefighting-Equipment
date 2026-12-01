@@ -48,6 +48,8 @@ export async function barcode(
 /** Was die simulierte Kamera tut. */
 export type FakeCamera =
     | { readonly kind: 'code'; readonly symbol: BarcodeSymbol }
+    /** Mehrere Codes nacheinander: zuerst der erste, weiter mit `showCode` (Dauer-Scan). */
+    | { readonly kind: 'codes'; readonly symbols: readonly BarcodeSymbol[] }
     /** Weißes Bild ohne Code (der Scanner sucht weiter). */
     | { readonly kind: 'blank' }
     /** getUserMedia lehnt ab, z. B. NotAllowedError. */
@@ -120,6 +122,13 @@ export async function fakeCamera(page: Page, camera: FakeCamera): Promise<void> 
         }
 
         const counts = { opened: 0, stopped: 0 };
+        /** Index des Codes, den die Kamera gerade zeigt (`codes`); -1 = leeres Bild. */
+        let current = 0;
+        Object.assign(window, {
+            ffCameraShow: (index: number) => {
+                current = index;
+            },
+        });
         /** Video → Ersatz-Stream, den es gerade zeigt. */
         const sources = new Map<HTMLMediaElement, FakeStream>();
         Object.assign(window, {
@@ -193,13 +202,17 @@ export async function fakeCamera(page: Page, camera: FakeCamera): Promise<void> 
             if (camera.kind === 'error') {
                 return Promise.reject(new DOMException('Test', camera.name));
             }
-            const symbol =
-                camera.kind === 'code' ? camera.symbol : { width: 30, height: 30, modules: [] };
+            const symbols =
+                camera.kind === 'code'
+                    ? [camera.symbol]
+                    : camera.kind === 'codes'
+                      ? camera.symbols
+                      : [{ width: 30, height: 30, modules: [] }];
             const scale = 4;
             const quiet = 10;
             const canvas = document.createElement('canvas');
-            canvas.width = (symbol.width + 2 * quiet) * scale;
-            canvas.height = (symbol.height + 2 * quiet) * scale;
+            canvas.width = (Math.max(...symbols.map((entry) => entry.width)) + 2 * quiet) * scale;
+            canvas.height = (Math.max(...symbols.map((entry) => entry.height)) + 2 * quiet) * scale;
             const context = canvas.getContext('2d');
             let frame = 0;
             const draw = (): void => {
@@ -209,6 +222,7 @@ export async function fakeCamera(page: Page, camera: FakeCamera): Promise<void> 
                 context.fillStyle = '#ffffff';
                 context.fillRect(0, 0, canvas.width, canvas.height);
                 context.fillStyle = '#000000';
+                const symbol = symbols[current] ?? { width: 1, height: 1, modules: [] };
                 symbol.modules.forEach((value, index) => {
                     if (value === 0) {
                         const x = (index % symbol.width) + quiet;
@@ -242,4 +256,11 @@ export function cameraCounts(page: Page): Promise<CameraCounts> {
     return page.evaluate(() =>
         (window as unknown as { ffCameraCounts: () => CameraCounts }).ffCameraCounts(),
     );
+}
+
+/** Zeigt den Code mit diesem Index der Liste (`codes`), -1 = leeres Bild. */
+export async function showCode(page: Page, index: number): Promise<void> {
+    await page.evaluate((index) => {
+        (window as unknown as { ffCameraShow: (index: number) => void }).ffCameraShow(index);
+    }, index);
 }
