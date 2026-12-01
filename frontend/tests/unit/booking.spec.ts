@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseBookingResponse } from '../../src/api/devices';
 import {
+    workshopLocationIds,
     bookingNotice,
     ClientRefKeeper,
     commentLength,
@@ -155,5 +156,29 @@ describe('Bestätigung nach dem Speichern', () => {
         setBookingNotice({ kind: 'info', text: 'Hinweis' }, null);
         expect(takeBookingNotice(null)).toEqual({ kind: 'info', text: 'Hinweis' });
         expect(takeBookingNotice(null)).toBeNull();
+    });
+});
+
+describe('workshopLocationIds', () => {
+    it('Werkstatt samt Fächern, andere nicht', () => {
+        const base = {
+            kind: 'room',
+            active: true,
+            deviceCount: 0,
+            kindLabel: 'Raum',
+            deviceCountTotal: 0,
+        } as const;
+        const ids = workshopLocationIds([
+            { ...base, id: 1, name: 'Lager', task: 'store', children: [] },
+            {
+                ...base,
+                id: 2,
+                name: 'Werkstatt',
+                task: 'workshop',
+                children: [{ id: 3, name: 'Regal', kind: 'room', active: true, deviceCount: 0 }],
+            },
+            { ...base, id: 4, name: 'HLF', children: [] },
+        ]);
+        expect([...ids]).toEqual([2, 3]);
     });
 });

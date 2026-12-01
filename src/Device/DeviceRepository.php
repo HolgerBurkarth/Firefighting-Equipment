@@ -523,6 +523,9 @@ final readonly class DeviceRepository
         }
         if ($locationId !== $current->locationId) {
             $this->lockActiveLocation($tenant, $locationId, $change->process);
+            if ($status === DeviceStatus::Ready && $this->intoWorkshop($tenant, $current->locationId, $locationId)) {
+                throw DeviceRuleViolationException::because(self::WORKSHOP_READY_MESSAGE);
+            }
         }
 
         $below = null;
@@ -585,6 +588,10 @@ final readonly class DeviceRepository
 
         $locationId = $change->locationId ?? $current->locationId;
         $status = $change->status ?? $current->status;
+        // Offline gebucht: „Wirklichkeit gewinnt“, aber in der Werkstatt ist nichts einsatzbereit (01.12.2026).
+        if ($status === DeviceStatus::Ready && $locationId !== $current->locationId && $this->intoWorkshop($tenant, $current->locationId, $locationId)) {
+            $status = DeviceStatus::Maintenance;
+        }
         if ($locationId === $current->locationId && $status === $current->status) {
             return [BookingOutcome::Unchanged, null, null, null];
         }
@@ -897,6 +904,30 @@ final readonly class DeviceRepository
 
             return $id;
         }, $tenant);
+    }
+
+    public const string WORKSHOP_READY_MESSAGE = 'In die Werkstatt kommt Ausrüstung nur „in Wartung“ oder „defekt“. Ist sie fertig, melden Sie das unter „Wartung“ mit „Fertig gewartet“.';
+
+    /**
+     * Die Buchung bringt die Ausrüstung IN eine Werkstatt (Standort mit der Aufgabe `workshop` oder eines seiner Fächer,
+     * aus einem Standort außerhalb dieser Werkstatt; 01.12.2026). Innerhalb der Werkstatt bleibt „Fertig gewartet“
+     * (einsatzbereit, Standort bleibt) erlaubt.
+     */
+    private function intoWorkshop(Tenant $tenant, int $fromId, int $toId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT l.id, COALESCE(IF(l.task = 'workshop', l.id, NULL), IF(p.task = 'workshop', p.id, NULL)) AS workshop"
+            . ' FROM fe_locations l LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = l.tenant_id'
+            . ' WHERE l.tenant_id = ? AND l.id IN (?, ?)',
+        );
+        $stmt->execute([$tenant->id, $fromId, $toId]);
+        $workshops = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $workshops[(int) $row['id']] = $row['workshop'] === null ? null : (int) $row['workshop'];
+        }
+        $target = $workshops[$toId] ?? null;
+
+        return $target !== null && ($workshops[$fromId] ?? null) !== $target;
     }
 
     /**

@@ -1,4 +1,5 @@
 import type { BookingResponse, DeviceListItem } from '../api/devices';
+import type { Location } from '../api/locations';
 
 /**
  * Buchung (Umbuchen/Status) aus der Umbuchen-Ansicht: Kennung gegen doppelte Wirkung, Prüfung des
@@ -198,3 +199,24 @@ export function takeBookingNotice(
     setBookingNotice(null, storage);
     return notice;
 }
+
+/**
+ * IDs der Werkstatt-Standorte (Aufgabe `workshop`) samt ihrer Fächer (01.12.2026): Wer Ausrüstung in die Werkstatt
+ * bucht, kann sie dort nicht „einsatzbereit“ melden – das tut „Fertig gewartet“ auf der Seite „Wartung“.
+ */
+export function workshopLocationIds(locations: readonly Location[]): ReadonlySet<number> {
+    const ids = new Set<number>();
+    for (const location of locations) {
+        if (location.task === 'workshop') {
+            ids.add(location.id);
+            for (const child of location.children) {
+                ids.add(child.id);
+            }
+        }
+    }
+    return ids;
+}
+
+/** Hinweis an „einsatzbereit“, wenn die Buchung in die Werkstatt führt. */
+export const WORKSHOP_READY_HINT =
+    'In die Werkstatt kommt Ausrüstung „in Wartung“ oder „defekt“. Ist sie fertig, melden Sie das unter „Wartung“ mit „Fertig gewartet“.';

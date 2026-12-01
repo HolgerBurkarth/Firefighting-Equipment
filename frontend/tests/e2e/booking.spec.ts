@@ -7,7 +7,13 @@ import {
     type MockRequest,
     type MockResponse,
 } from './fixtures';
-import { deviceDetail, deviceJson, devicesEndpoint, LOCATIONS } from './support/devices';
+import {
+    deviceDetail,
+    deviceJson,
+    devicesEndpoint,
+    LOCATIONS,
+    locationJson,
+} from './support/devices';
 
 const ME = { status: 200, body: meBody('user') } as const;
 const RECENT_LOCATIONS_KEY = 'ff-recent-locations:test:7';
@@ -238,6 +244,59 @@ test.describe('Umbuchen und Status', () => {
         // „Speichern“ bleibt unten im Fenster.
         const save = await page.getByRole('button', { name: 'Speichern' }).boundingBox();
         expect((save?.y ?? 0) + (save?.height ?? 0)).toBeLessThanOrEqual(640);
+    });
+});
+
+test.describe('In die Werkstatt (01.12.2026)', () => {
+    test.use({
+        api: {
+            ...COMMON,
+            'GET api/v1/locations': {
+                status: 200,
+                body: {
+                    locations: [
+                        locationJson(10, 'HLF 20', [{ id: 11, name: 'G1', count: 6 }]),
+                        {
+                            ...locationJson(40, 'Atemschutzwerkstatt', [], 'room', 1),
+                            task: 'workshop',
+                        },
+                    ],
+                },
+            },
+            'POST api/v1/devices/1/state': (r) => applied(r),
+        },
+    });
+
+    test('„einsatzbereit“ gesperrt mit Hinweis, „in Wartung“ vorgewählt, zurück gibt es wieder frei', async ({
+        page,
+        apiRequests,
+    }) => {
+        await openFromSearch(page);
+        await page.getByRole('button', { name: 'Anderen Standort suchen …' }).click();
+        await page.getByRole('searchbox', { name: 'Standort suchen' }).fill('werkstatt');
+        await page.getByTestId('picker-entry').filter({ hasText: 'Atemschutzwerkstatt' }).click();
+
+        await expect(statusButton(page, 'einsatzbereit')).toBeDisabled();
+        await expect(statusButton(page, 'in Wartung')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('workshop-hint')).toContainText('„Fertig gewartet“');
+        await statusButton(page, 'defekt').click();
+        await expect(statusButton(page, 'defekt')).toHaveAttribute('aria-pressed', 'true');
+        await statusButton(page, 'in Wartung').click();
+
+        // Zurück zum bisherigen Standort: „einsatzbereit“ wieder wählbar.
+        await page.getByTestId('location-choice').filter({ hasText: 'HLF 20 / G1' }).click();
+        await expect(statusButton(page, 'einsatzbereit')).toBeEnabled();
+        await expect(page.getByTestId('workshop-hint')).toHaveCount(0);
+
+        await page.getByRole('button', { name: 'Anderen Standort suchen …' }).click();
+        await page.getByRole('searchbox', { name: 'Standort suchen' }).fill('werkstatt');
+        await page.getByTestId('picker-entry').filter({ hasText: 'Atemschutzwerkstatt' }).click();
+        await expect(statusButton(page, 'in Wartung')).toHaveAttribute('aria-pressed', 'true');
+        await page.getByRole('button', { name: 'Speichern' }).click();
+        await expect(page).toHaveURL(/\/firefighting\/test\/suchen$/);
+        expect(stateRequests(apiRequests)).toEqual([
+            expect.objectContaining({ location_id: 40, status: 'maintenance' }),
+        ]);
     });
 });
 

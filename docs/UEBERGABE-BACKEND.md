@@ -8,6 +8,20 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-01 – „Werkstatt: „einsatzbereit“ beim Hineinbuchen gesperrt (Server lehnt ab, offline „in Wartung“)“
+
+Anmerkung Phil (M09 „einsatzbereit“ in „ASW TUT“ gebucht); keine Migration, keine neue Route:
+
+- `POST devices/{id}/state` und `POST devices/bulk/state` (online): Führt die Buchung IN eine Werkstatt (Standort mit der
+  Aufgabe `workshop` oder eines seiner Fächer, aus einem Standort außerhalb dieser Werkstatt) und wäre der Status danach
+  `ready` (auch ohne Feld `status` bei einsatzbereiter Ausrüstung), 409 `rule_violation` mit
+  `DeviceRepository::WORKSHOP_READY_MESSAGE` (in der Sammelaktion als Fehler des Eintrags). Innerhalb der Werkstatt bleibt
+  „Fertig gewartet“ (nur `status: ready`, Standort bleibt) und das Umbuchen in ein Fach erlaubt.
+- Offline-Buchung (`occurred_at`): statt abzulehnen wird `ready` zu `maintenance` („Wirklichkeit gewinnt“, die Ausrüstung liegt
+  in der Werkstatt).
+- Tests: `MaintenanceTest` (`testReadyIsRejectedWhenBookedIntoTheWorkshopButFinishingThereStaysPossible`,
+  `testOfflineBookingOfReadyIntoTheWorkshopBecomesMaintenance`). CLAUDE.md: "Standorte und Geräte", Wartung.
+
 ## 2026-12-01 – „Buchung auf einen Leihnehmer legt den Verleih an (Variante A)“
 
 Verleih ohne das Fenster „Verleihen“ (Anmerkung Phil, Hattingen; Entscheidung Holger: Variante A; keine Migration, kein neuer
