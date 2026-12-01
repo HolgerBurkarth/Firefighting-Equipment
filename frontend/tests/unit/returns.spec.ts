@@ -7,8 +7,16 @@ import {
     postReturn,
     renewReturnKey,
     revokeReturnKey,
+    suggestReturn,
 } from '../../src/api/loans';
-import { returnAddress, returnLink, returnProblem, RETURN_CONDITIONS } from '../../src/data/loans';
+import {
+    conditionLabel,
+    returnAddress,
+    returnLink,
+    returnProblem,
+    returnSubmitLabel,
+    RETURN_CONDITIONS,
+} from '../../src/data/loans';
 import { deviceJson } from './support/devices';
 import { respond } from './support/fetch';
 
@@ -204,11 +212,31 @@ describe('Rückgabe: Link und Eingabe', () => {
         expect(new URL(returnLink('K1', base)).search).toBe('');
     });
 
-    it('Prüfung', () => {
-        expect(returnProblem('M1', '')).toBe('Bitte geben Sie Ihren Namen ein.');
-        expect(returnProblem('M1', 'x'.repeat(101))).toContain('100 Zeichen');
-        expect(returnProblem('', 'Herr Maier')).toContain('Nummer');
-        expect(returnProblem('M1', 'Herr Maier')).toBeNull();
+    it('Prüfung vor dem Senden der Liste', () => {
+        expect(returnProblem('', 1)).toBe('Bitte geben Sie Ihren Namen ein.');
+        expect(returnProblem('x'.repeat(101), 1)).toContain('100 Zeichen');
+        expect(returnProblem('Herr Maier', 0)).toBe(
+            'Bitte fügen Sie mindestens eine Ausrüstung hinzu.',
+        );
+        expect(returnProblem('Herr Maier', 2)).toBeNull();
+    });
+
+    it('Knopf und Zustand in Worten', () => {
+        expect(returnSubmitLabel(1)).toBe('Zurückgeben');
+        expect(returnSubmitLabel(3)).toBe('Alle zurückgeben (3)');
+        expect(conditionLabel('defective')).toBe('Defekt');
+    });
+
+    it('Vorschläge: nur Nummer und Typ, falsche Antwort ist ein Fehler', async () => {
+        const ok = respond(200, {
+            suggestions: [{ identifier: 'M12', device_type: 'Maske' }],
+        });
+        const result = await suggestReturn('K', '12', ok.fetch);
+        expect(ok.requests[0]?.url).toMatch(/\/api\/v1\/returns\/suggest$/);
+        expect(ok.requests[0]?.body).toEqual({ key: 'K', q: '12' });
+        expect(result.ok && result.data).toEqual([{ identifier: 'M12', deviceType: 'Maske' }]);
+        const bad = await suggestReturn('K', '12', respond(200, { suggestions: [{}] }).fetch);
+        expect(bad.ok).toBe(false);
     });
 
     it('Zustände wie im Backend', () => {

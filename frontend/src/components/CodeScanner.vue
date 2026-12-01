@@ -16,13 +16,31 @@ import FocusHeader from './FocusHeader.vue';
  * Lesemodul erst jetzt (eigener Teil des Builds), öffnet die Rückkamera und liest alle
  * `SCAN_INTERVAL_MS` ein Bild; beim ersten Code ist die Kamera sofort aus und `detected` meldet den
  * Text unverändert (auch mit GS1-Trennzeichen).
+ *
+ * Mit `continuous` (Verleihen, Rückgabe) bleibt die Kamera an: Jeder neue Code meldet `detected`;
+ * derselbe Code zählt erst wieder, nachdem `REPEAT_PAUSE_MS` lang ein anderer oder keiner im Bild
+ * war. Was mit dem Code geschah, zeigt der Aufrufer über `message` unter dem Bild.
  */
-withDefaults(
+const props = withDefaults(
     defineProps<{
         /** Hinweis, solange der gelesene Code verarbeitet wird. */
         detectedText?: string;
+        /** Kamera bleibt an und meldet jeden neuen Code. */
+        continuous?: boolean;
+        /** Rückmeldung des Aufrufers zum letzten Code (nur mit `continuous`). */
+        message?: string | null;
+        /** Rückmeldung ist ein Fehler (rot). */
+        messageError?: boolean;
+        /** Beschriftung von „Abbrechen“ (Dauer-Scan: „Fertig“). */
+        closeLabel?: string;
     }>(),
-    { detectedText: 'Code erkannt – Ausrüstung wird gesucht …' },
+    {
+        detectedText: 'Code erkannt – Ausrüstung wird gesucht …',
+        continuous: false,
+        message: null,
+        messageError: false,
+        closeLabel: 'Abbrechen',
+    },
 );
 const emit = defineEmits<{
     detected: [code: string];
@@ -31,6 +49,8 @@ const emit = defineEmits<{
 
 /** Pause zwischen zwei gelesenen Bildern (das Lesen selbst dauert am Handy einige 10 ms). */
 const SCAN_INTERVAL_MS = 120;
+/** Dauer-Scan: derselbe Code zählt erst wieder nach dieser Zeit ohne ihn im Bild. */
+const REPEAT_PAUSE_MS = 2000;
 
 type ScannerState = 'starting' | 'scanning' | 'detected' | 'error';
 
@@ -42,6 +62,9 @@ let stream: MediaStream | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Jeder Start erhält eine neue Nummer; ältere Abläufe (z. B. nach dem Schließen) enden still. */
 let run = 0;
+/** Dauer-Scan: zuletzt gemeldeter Code und wann er zuletzt im Bild war. */
+let lastCode: string | null = null;
+let lastSeen = 0;
 const canvas = document.createElement('canvas');
 
 function stopCamera(): void {
@@ -118,7 +141,14 @@ async function scanFrame(current: number, reader: BarcodeReader): Promise<void> 
         if (current !== run || state.value !== 'scanning') {
             return;
         }
-        if (code !== null) {
+        if (code !== null && props.continuous) {
+            const now = Date.now();
+            if (code !== lastCode || now - lastSeen > REPEAT_PAUSE_MS) {
+                lastCode = code;
+                emit('detected', code);
+            }
+            lastSeen = now;
+        } else if (code !== null) {
             state.value = 'detected';
             stopCamera();
             emit('detected', code);
@@ -184,7 +214,11 @@ onBeforeUnmount(() => {
                     Kamera wird gestartet …
                 </p>
                 <p v-else-if="state === 'scanning'" class="hint" role="status">
-                    Halten Sie den Barcode oder QR-Code in den Rahmen.
+                    {{
+                        continuous
+                            ? 'Halten Sie einen Code nach dem anderen in den Rahmen.'
+                            : 'Halten Sie den Barcode oder QR-Code in den Rahmen.'
+                    }}
                 </p>
                 <p v-else-if="state === 'detected'" class="hint" role="status">
                     {{ detectedText }}
@@ -201,7 +235,19 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
 
-                <button class="btn" type="button" @click="close">Abbrechen</button>
+                <p
+                    v-if="continuous && message !== null"
+                    class="scan-message"
+                    :class="{ 'scan-message-error': messageError }"
+                    role="status"
+                    data-testid="scanner-message"
+                >
+                    {{ message }}
+                </p>
+
+                <button class="btn" type="button" data-testid="scanner-close" @click="close">
+                    {{ closeLabel }}
+                </button>
             </div>
         </div>
     </Teleport>
@@ -253,5 +299,15 @@ onBeforeUnmount(() => {
     margin: 0;
     color: var(--muted);
     text-align: center;
+}
+
+.scan-message {
+    margin: 0;
+    font-weight: var(--font-weight-semibold);
+    text-align: center;
+}
+
+.scan-message-error {
+    color: var(--status-defective-fg);
 }
 </style>

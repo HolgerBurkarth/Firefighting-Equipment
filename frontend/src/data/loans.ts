@@ -1,4 +1,6 @@
+import type { DeviceListItem } from '../api/devices';
 import type { Loan, LoanPlace, LoanState } from '../api/loans';
+import { rankDevices } from './deviceSearch';
 import type { DashboardTile } from './dashboard';
 
 /** `2026-11-12` → `12.11.2026`. */
@@ -110,13 +112,48 @@ export const RETURN_CONDITIONS = [
     { value: 'defective', label: 'Defekt' },
 ] as const;
 
-/** Problem der Eingabe auf der öffentlichen Rückgabeseite oder null. */
-export function returnProblem(code: string, name: string): string | null {
+/**
+ * Problem vor „Alle zurückgeben“ auf der öffentlichen Rückgabeseite oder null: Name fehlt bzw. zu lang, keine
+ * Ausrüstung in der Liste.
+ */
+export function returnProblem(name: string, count: number): string | null {
     if (name.trim() === '') {
         return 'Bitte geben Sie Ihren Namen ein.';
     }
     if (Array.from(name.trim()).length > 100) {
         return 'Der Name darf höchstens 100 Zeichen lang sein.';
     }
-    return code.trim() === '' ? 'Bitte geben Sie die Nummer der Ausrüstung ein.' : null;
+    return count === 0 ? 'Bitte fügen Sie mindestens eine Ausrüstung hinzu.' : null;
+}
+
+/** Beschriftung des Knopfs zum Senden: „Zurückgeben“ bzw. „Alle zurückgeben (3)“. */
+export function returnSubmitLabel(count: number): string {
+    return count <= 1 ? 'Zurückgeben' : `Alle zurückgeben (${String(count)})`;
+}
+
+/** Bezeichnung eines Zustands wie die Knöpfe der Rückgabeseite. */
+export function conditionLabel(value: string): string {
+    return RETURN_CONDITIONS.find((entry) => entry.value === value)?.label ?? value;
+}
+
+/** Höchstens so viele Vorschläge zeigt „Verleihen“ unter dem Nummernfeld. */
+export const LEND_SUGGESTION_LIMIT = 6;
+
+/**
+ * Vorschläge beim Tippen der Nummer (Wunsch Feuerwehr, 01.12.2026): gestufte Suche wie „Suchen“
+ * (`rankDevices`, „12“ → MA 12, M12 vor HRT 120), ohne Ausrüstung, die schon in der Liste steht.
+ */
+export function lendSuggestions(
+    devices: readonly DeviceListItem[],
+    query: string,
+    chosenIds: readonly number[],
+    limit = LEND_SUGGESTION_LIMIT,
+): DeviceListItem[] {
+    if (query.trim() === '') {
+        return [];
+    }
+    return rankDevices(devices, query)
+        .map((entry) => entry.device)
+        .filter((device) => device.status !== 'retired' && !chosenIds.includes(device.id))
+        .slice(0, limit);
 }

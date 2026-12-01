@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, ref, shallowRef, useId, watch } from 'vue';
 import type { ApiError } from '../api/client';
+import type { DeviceListItem } from '../api/devices';
 import type { LoanPlace } from '../api/loans';
+import { errorMessage } from '../auth/errorMessages';
 import { deviceStore, lendEquipment } from '../data';
 import { MAX_COMMENT_LENGTH } from '../data/booking';
 import type { BulkRun } from '../data/deviceBulk';
 import { DATE_MAX, DATE_MIN, dateProblem, parseDateInput } from '../data/deviceForm';
 import { localDateKey } from '../data/changeTime';
-import { lendProblem, type LendCandidate } from '../data/loans';
+import { lendProblem, lendSuggestions, type LendCandidate } from '../data/loans';
 import { useNow } from '../runtime/now';
 import { useUnsavedInput } from '../runtime/unsavedInput';
 import AppSelect, { type SelectOption } from './AppSelect.vue';
+import CodeScanner from './CodeScanner.vue';
 import ErrorNotice from './ErrorNotice.vue';
 import FormDialog from './FormDialog.vue';
 
@@ -18,6 +21,11 @@ import FormDialog from './FormDialog.vue';
  * „Verleihen“ (Phase 2, P2.5; POST loans): Ausrüstung per Nummer oder Scan-Code (Handscanner tippt, Enter
  * fügt hinzu) sammeln, Leihnehmer („Ausgeliehen an“), Ansprechpartner, „Rückgabe bis“ und Kommentar. Größere
  * Mengen gehen in Blöcken; solange zeigt das Fenster den Fortschritt.
+ *
+ * Seit 01.12.2026 (Wunsch Feuerwehr): Beim Tippen erscheinen Vorschläge (`lendSuggestions`, gestuft wie
+ * „Suchen“; im Modus `server` 300 ms nach dem letzten Tastendruck vom Server), Antippen fügt hinzu. „Mit der
+ * Kamera scannen“ öffnet den Scanner im Dauer-Modus: jeder gelesene Code kommt in die Liste, das Fenster ist
+ * solange verborgen (Eingaben bleiben) und erscheint mit „Fertig“ wieder.
  */
 const props = defineProps<{
     borrowers: readonly LoanPlace[];
@@ -39,9 +47,47 @@ const due = ref('');
 const comment = ref('');
 const touched = ref(false);
 const progress = ref<{ done: number; total: number } | null>(null);
+const scanning = ref(false);
+const scanMessage = ref<string | null>(null);
+const scanError = ref(false);
+
+/** Wartezeit nach dem letzten Tastendruck, bevor der Server sucht (Modus `server`). */
+const SERVER_SEARCH_DELAY_MS = 300;
+const serverHits = shallowRef<readonly DeviceListItem[]>([]);
+let serverTimer: ReturnType<typeof setTimeout> | undefined;
+let serverRun = 0;
+
+watch(code, (text) => {
+    clearTimeout(serverTimer);
+    serverRun += 1;
+    serverHits.value = [];
+    if (deviceStore.state.mode !== 'server' || text.trim() === '') {
+        return;
+    }
+    const current = serverRun;
+    serverTimer = setTimeout(() => {
+        void deviceStore.searchServer(text, 50).then((result) => {
+            if (current === serverRun && result.ok) {
+                serverHits.value = result.data.hits;
+            }
+        });
+    }, SERVER_SEARCH_DELAY_MS);
+});
+
+const suggestions = computed(() =>
+    lendSuggestions(
+        deviceStore.state.mode === 'server' ? serverHits.value : deviceStore.state.devices,
+        code.value,
+        candidates.value.map((entry) => entry.id),
+    ),
+);
 
 watch(open, (value) => {
     if (value) {
+        void deviceStore.refresh('open');
+        scanning.value = false;
+        scanMessage.value = null;
+        scanError.value = false;
         code.value = '';
         candidates.value = [];
         codeProblem.value = null;
@@ -57,7 +103,8 @@ watch(open, (value) => {
 
 const busy = computed(() => progress.value !== null);
 const dialogOpen = computed({
-    get: () => open.value,
+    // Solange der Scanner läuft, ist das Fenster verborgen (seine Eingaben bleiben).
+    get: () => open.value && !scanning.value,
     set: (value: boolean) => {
         if (!busy.value) {
             open.value = value;
@@ -91,49 +138,108 @@ const unsaved = computed(
 );
 useUnsavedInput(() => unsaved.value);
 
-async function addCode(): Promise<void> {
-    const text = code.value.trim();
-    if (text === '' || looking.value || busy.value) {
+type AddOutcome =
+    { readonly added: boolean; readonly message: string } | { readonly error: ApiError };
+
+const NOT_FOUND = 'Keine Ausrüstung mit diesem Code gefunden.';
+
+/** Holt den aktuellen Stand (die Version muss stimmen) und nimmt die Ausrüstung in die Liste. */
+async function addById(id: number): Promise<AddOutcome> {
+    const current = await deviceStore.fetchCurrent(id);
+    if (!current.ok) {
+        return { error: current.error };
+    }
+    const device = current.data;
+    if (device.status === 'retired') {
+        return {
+            added: false,
+            message: `${device.identifier} ist ausgesondert und lässt sich nicht verleihen.`,
+        };
+    }
+    if (candidates.value.some((entry) => entry.id === device.id)) {
+        return { added: false, message: `${device.identifier} steht schon in der Liste.` };
+    }
+    candidates.value = [
+        ...candidates.value,
+        {
+            id: device.id,
+            version: device.version,
+            identifier: device.identifier,
+            typeName: device.deviceType.name,
+        },
+    ];
+    return {
+        added: true,
+        message: `${device.identifier} (${device.deviceType.name}) hinzugefügt.`,
+    };
+}
+
+async function addByCode(text: string): Promise<AddOutcome> {
+    const found = await deviceStore.findByCode(text);
+    if (!found.ok) {
+        return { error: found.error };
+    }
+    return found.data === null ? { added: false, message: NOT_FOUND } : addById(found.data.id);
+}
+
+async function runAdd(task: () => Promise<AddOutcome>): Promise<void> {
+    if (looking.value || busy.value) {
         return;
     }
     looking.value = true;
     codeProblem.value = null;
     codeError.value = null;
-    const found = await deviceStore.findByCode(text);
-    if (!found.ok) {
-        looking.value = false;
-        codeError.value = found.error;
-        return;
-    }
-    if (found.data === null) {
-        looking.value = false;
-        codeProblem.value = 'Keine Ausrüstung mit diesem Code gefunden.';
-        return;
-    }
-    // Die Version muss stimmen: aktuellen Stand holen.
-    const current = await deviceStore.fetchCurrent(found.data.id);
+    const outcome = await task();
     looking.value = false;
-    if (!current.ok) {
-        codeError.value = current.error;
-        return;
-    }
-    const device = current.data;
-    if (device.status === 'retired') {
-        codeProblem.value = `${device.identifier} ist ausgesondert und lässt sich nicht verleihen.`;
-    } else if (candidates.value.some((entry) => entry.id === device.id)) {
-        codeProblem.value = `${device.identifier} steht schon in der Liste.`;
-    } else {
-        candidates.value = [
-            ...candidates.value,
-            {
-                id: device.id,
-                version: device.version,
-                identifier: device.identifier,
-                typeName: device.deviceType.name,
-            },
-        ];
+    if ('error' in outcome) {
+        codeError.value = outcome.error;
+    } else if (outcome.added) {
         code.value = '';
+    } else {
+        codeProblem.value = outcome.message;
     }
+}
+
+function addCode(): Promise<void> {
+    const text = code.value.trim();
+    return text === '' ? Promise.resolve() : runAdd(() => addByCode(text));
+}
+
+function pick(device: DeviceListItem): Promise<void> {
+    return runAdd(() => addById(device.id));
+}
+
+/** Gelesene Codes nacheinander verarbeiten (ein schneller zweiter Code wartet auf den ersten). */
+let scanChain: Promise<void> = Promise.resolve();
+
+function startScan(): void {
+    codeProblem.value = null;
+    codeError.value = null;
+    scanMessage.value = null;
+    scanError.value = false;
+    scanning.value = true;
+}
+
+function onScanned(scanned: string): void {
+    scanChain = scanChain.then(async () => {
+        if (!scanning.value) {
+            return;
+        }
+        scanMessage.value = 'Code erkannt – Ausrüstung wird gesucht …';
+        scanError.value = false;
+        const outcome = await addByCode(scanned);
+        if ('error' in outcome) {
+            scanMessage.value = errorMessage(outcome.error);
+            scanError.value = true;
+        } else {
+            scanMessage.value = outcome.message;
+            scanError.value = !outcome.added;
+        }
+    });
+}
+
+function stopScan(): void {
+    scanning.value = false;
 }
 
 function remove(entry: LendCandidate): void {
@@ -211,6 +317,35 @@ async function submit(): Promise<void> {
                     Hinzufügen
                 </button>
             </div>
+            <ul
+                v-if="suggestions.length > 0"
+                class="suggestions"
+                aria-label="Vorschläge"
+                data-testid="lend-suggestions"
+            >
+                <li v-for="device in suggestions" :key="device.id">
+                    <button
+                        class="suggestion"
+                        type="button"
+                        :disabled="busy || looking"
+                        data-testid="lend-suggestion"
+                        @click="pick(device)"
+                    >
+                        <span class="identifier">{{ device.identifier }}</span>
+                        <span class="type">{{ device.deviceType.name }}</span>
+                        <span class="place">{{ device.location.path }}</span>
+                    </button>
+                </li>
+            </ul>
+            <button
+                class="btn scan-button"
+                type="button"
+                :disabled="busy"
+                data-testid="lend-scan"
+                @click="startScan"
+            >
+                Mit der Kamera scannen
+            </button>
             <p v-if="codeProblem !== null" :id="`${id}-code-error`" class="field-error">
                 {{ codeProblem }}
             </p>
@@ -291,6 +426,15 @@ async function submit(): Promise<void> {
             {{ progress.done }} von {{ progress.total }} gesendet …
         </p>
     </FormDialog>
+    <CodeScanner
+        v-if="scanning"
+        continuous
+        close-label="Fertig"
+        :message="scanMessage"
+        :message-error="scanError"
+        @detected="onScanned"
+        @close="stopScan"
+    />
 </template>
 
 <style scoped>
@@ -308,6 +452,46 @@ async function submit(): Promise<void> {
 
 .add-row .btn {
     flex: none;
+}
+
+.suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    width: 100%;
+    min-height: var(--touch-min);
+    padding: 6px 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.suggestion:hover:not(:disabled) {
+    border-color: var(--accent);
+}
+
+.suggestion .place {
+    color: var(--muted);
+    font-size: var(--font-size-sm);
+}
+
+.scan-button {
+    align-self: flex-start;
+    margin-top: 8px;
 }
 
 .candidates {

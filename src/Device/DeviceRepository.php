@@ -11,6 +11,7 @@ use FirefightingEquipment\Device\Booking\BookingRequest;
 use FirefightingEquipment\Device\Booking\BookingResult;
 use FirefightingEquipment\Device\Booking\DeviceBookingRepository;
 use FirefightingEquipment\Device\Booking\DeviceStateSnapshot;
+use FirefightingEquipment\Device\Loan\LoanRepository;
 use FirefightingEquipment\Device\Notice\DeviceNoticeRepository;
 use FirefightingEquipment\Device\Notice\NewNotice;
 use FirefightingEquipment\Device\Notice\NoticeKind;
@@ -522,6 +523,9 @@ final readonly class DeviceRepository
         }
         if ($locationId !== $current->locationId) {
             $this->lockActiveLocation($tenant, $locationId, $change->process);
+            if ($status === DeviceStatus::Ready && $this->intoWorkshop($tenant, $current->locationId, $locationId)) {
+                throw DeviceRuleViolationException::because(self::WORKSHOP_READY_MESSAGE);
+            }
         }
 
         $below = null;
@@ -584,6 +588,10 @@ final readonly class DeviceRepository
 
         $locationId = $change->locationId ?? $current->locationId;
         $status = $change->status ?? $current->status;
+        // Offline gebucht: „Wirklichkeit gewinnt“, aber in der Werkstatt ist nichts einsatzbereit (01.12.2026).
+        if ($status === DeviceStatus::Ready && $locationId !== $current->locationId && $this->intoWorkshop($tenant, $current->locationId, $locationId)) {
+            $status = DeviceStatus::Maintenance;
+        }
         if ($locationId === $current->locationId && $status === $current->status) {
             return [BookingOutcome::Unchanged, null, null, null];
         }
@@ -898,6 +906,30 @@ final readonly class DeviceRepository
         }, $tenant);
     }
 
+    public const string WORKSHOP_READY_MESSAGE = 'In die Werkstatt kommt Ausrüstung nur „in Wartung“ oder „defekt“. Ist sie fertig, melden Sie das unter „Wartung“ mit „Fertig gewartet“.';
+
+    /**
+     * Die Buchung bringt die Ausrüstung IN eine Werkstatt (Standort mit der Aufgabe `workshop` oder eines seiner Fächer,
+     * aus einem Standort außerhalb dieser Werkstatt; 01.12.2026). Innerhalb der Werkstatt bleibt „Fertig gewartet“
+     * (einsatzbereit, Standort bleibt) erlaubt.
+     */
+    private function intoWorkshop(Tenant $tenant, int $fromId, int $toId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT l.id, COALESCE(IF(l.task = 'workshop', l.id, NULL), IF(p.task = 'workshop', p.id, NULL)) AS workshop"
+            . ' FROM fe_locations l LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = l.tenant_id'
+            . ' WHERE l.tenant_id = ? AND l.id IN (?, ?)',
+        );
+        $stmt->execute([$tenant->id, $fromId, $toId]);
+        $workshops = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $workshops[(int) $row['id']] = $row['workshop'] === null ? null : (int) $row['workshop'];
+        }
+        $target = $workshops[$toId] ?? null;
+
+        return $target !== null && ($workshops[$fromId] ?? null) !== $target;
+    }
+
     /**
      * Schreibt Standort, Status und ggf. Stammdaten in einem UPDATE (Version + 1), danach je Feld ein
      * Ereignis field_changed und zuletzt state_changed mit den Paaren, die sich ändern. Der Stand gilt
@@ -920,6 +952,14 @@ final readonly class DeviceRepository
         ?string $swapId = null,
         ?EventAction $action = null,
     ): int {
+        // Buchung auf einen Leihnehmer (oder eines seiner Fächer) ist ein Verleih (01.12.2026, Variante A, Hattingen):
+        // gilt für Umbuchen, Sammelaktionen, Tausch und Offline-Buchungen. „Verleihen“ legt den Eintrag selbst an
+        // (action Lent), die Rückgabe ohne Anmeldung bucht nie auf einen Leihnehmer.
+        $autoLend = $locationId !== $current->locationId && $userId !== null && $actorName === null && $action !== EventAction::Lent
+            && new LoanRepository($this->pdo)->isBorrowerTarget($tenant, $locationId);
+        if ($autoLend) {
+            $action = EventAction::Lent;
+        }
         $set = implode('', array_map(static fn (string $f): string => ', ' . self::COLUMNS[$f] . ' = ?', array_keys($fields)));
         // state_version vor version: richtig, ob MariaDB die Zuweisungen nacheinander oder gleichzeitig
         // auswertet (SIMULTANEOUS_ASSIGNMENT).
@@ -947,8 +987,12 @@ final readonly class DeviceRepository
             $swapId,
             $action,
         );
+        $eventId = (int) $this->pdo->lastInsertId();
+        if ($autoLend && $userId !== null) {
+            new LoanRepository($this->pdo)->lendByBooking($tenant, $current->id, $locationId, $userId);
+        }
 
-        return (int) $this->pdo->lastInsertId();
+        return $eventId;
     }
 
     /**

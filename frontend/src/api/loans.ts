@@ -408,3 +408,41 @@ export function postReturn(
         ...(fetchFn && { fetchFn }),
     });
 }
+
+/** Vorschlag auf der Rückgabeseite: nur Nummer und Typ einer verliehenen Ausrüstung. */
+export interface ReturnSuggestion {
+    readonly identifier: string;
+    readonly deviceType: string;
+}
+
+function parseReturnSuggestions(json: unknown): readonly ReturnSuggestion[] | null {
+    if (!isRecord(json) || !Array.isArray(json['suggestions'])) {
+        return null;
+    }
+    const suggestions: ReturnSuggestion[] = [];
+    for (const entry of json['suggestions']) {
+        if (
+            !isRecord(entry) ||
+            typeof entry['identifier'] !== 'string' ||
+            typeof entry['device_type'] !== 'string'
+        ) {
+            return null;
+        }
+        suggestions.push({ identifier: entry['identifier'], deviceType: entry['device_type'] });
+    }
+    return suggestions;
+}
+
+/** POST returns/suggest (öffentlich, 01.12.2026): höchstens 8 verliehene Ausrüstungen zum getippten Text. */
+export function suggestReturn(
+    key: string,
+    q: string,
+    fetchFn?: typeof fetch,
+): Promise<ApiResult<readonly ReturnSuggestion[]>> {
+    return apiRequest('returns/suggest', parseReturnSuggestions, {
+        method: 'POST',
+        body: { key, q },
+        public: true,
+        ...(fetchFn && { fetchFn }),
+    });
+}

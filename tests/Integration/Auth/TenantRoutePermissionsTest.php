@@ -63,6 +63,7 @@ final class TenantRoutePermissionsTest extends AuthTestCase
         'POST api/v1/auth/invitation/accept' => ['public', 'public'],
         'POST api/v1/returns' => ['public', 'public'],
         'POST api/v1/returns/check' => ['public', 'public'],
+        'POST api/v1/returns/suggest' => ['public', 'public'],
         'GET api/v1/auth/notifications' => ['admin', 'mail.log'],
         'POST api/v1/auth/notifications' => ['admin', 'mail.log'],
         'GET api/v1/invitation-codes' => ['admin', 'users:read'],

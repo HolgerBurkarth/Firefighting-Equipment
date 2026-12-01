@@ -1,6 +1,7 @@
 import { ADMIN_RIGHTS, expect, meBody, permissionsJson, test } from './fixtures';
 import type { MockRequest, MockResponse } from './fixtures';
 import { ADMIN_OVERVIEW } from './support/admin';
+import { barcode, cameraCounts, cameraReleased, fakeCamera, showCode } from './support/camera';
 import { deviceJson, devicesEndpoint, fullDevice } from './support/devices';
 import { delegate } from './support/masterData';
 import { horizontalOverflow, smallTargets, unreachableControls } from './support/layout';
@@ -306,6 +307,57 @@ test.describe('Verleih mit Recht „Ändern“', () => {
             },
         ]);
         await expect(page.getByTestId('loan-group')).toHaveCount(2);
+    });
+
+    test('Verleihen: Vorschläge beim Tippen, Antippen fügt hinzu', async ({ page }) => {
+        await page.goto('/firefighting/test/verleih');
+        await page.getByTestId('lend-open').click();
+        const dialog = page.getByTestId('form-dialog');
+        await dialog.getByTestId('lend-code').fill('2');
+        const suggestions = dialog.getByTestId('lend-suggestion');
+        // M2 (Nummer) vor M1 (nur über „HLF 20“ im Standort).
+        await expect(suggestions).toHaveCount(2);
+        await expect(suggestions.first()).toContainText('M2');
+        await expect(suggestions.first()).toContainText('Atemschutzmaske');
+        await expect(suggestions.first()).toContainText('HLF 20 / G1');
+        await suggestions.first().click();
+        await expect(dialog.getByTestId('lend-list')).toContainText('M2');
+        await expect(dialog.getByTestId('lend-code')).toHaveValue('');
+        await expect(dialog.getByTestId('lend-suggestions')).toHaveCount(0);
+
+        // Schon in der Liste: kein Vorschlag mehr; „M“ zeigt nur noch M1.
+        await dialog.getByTestId('lend-code').fill('M');
+        await expect(suggestions).toHaveCount(1);
+        await expect(suggestions.first()).toContainText('M1');
+    });
+
+    test('Verleihen: mit der Kamera mehrere Codes nacheinander', async ({ page }) => {
+        await fakeCamera(page, {
+            kind: 'codes',
+            symbols: [await barcode('M1', 'Code128'), await barcode('M2', 'Code128')],
+        });
+        await page.goto('/firefighting/test/verleih');
+        await page.getByTestId('lend-open').click();
+        const dialog = page.getByTestId('form-dialog');
+        await dialog.getByLabel('Ansprechpartner (optional)').fill('Frau Weber');
+        await dialog.getByTestId('lend-scan').click();
+
+        const scanner = page.getByTestId('code-scanner');
+        await expect(scanner).toBeVisible();
+        await expect(dialog).toHaveCount(0);
+        const message = scanner.getByTestId('scanner-message');
+        await expect(message).toHaveText('M1 (Atemschutzmaske) hinzugefügt.');
+        await showCode(page, 1);
+        await expect(message).toHaveText('M2 (Atemschutzmaske) hinzugefügt.');
+        await showCode(page, 0);
+        await expect(message).toHaveText('M1 steht schon in der Liste.');
+        await scanner.getByRole('button', { name: 'Fertig' }).click();
+
+        await expect(scanner).toHaveCount(0);
+        await expect(dialog.getByTestId('lend-list').getByRole('listitem')).toHaveCount(2);
+        // Die Eingaben von vorher bleiben.
+        await expect(dialog.getByLabel('Ansprechpartner (optional)')).toHaveValue('Frau Weber');
+        expect(await cameraCounts(page)).toEqual(cameraReleased(1));
     });
 
     test('Dashboard: Kachel „Verliehen“ führt zur Seite', async ({ page }) => {

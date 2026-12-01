@@ -34,6 +34,8 @@ import {
     MIN_DEFECT_COMMENT_LENGTH,
     normalizeComment,
     setBookingNotice,
+    workshopLocationIds,
+    WORKSHOP_READY_HINT,
 } from '../data/booking';
 import { actionTime, offlineBookingProblem, pendingDevice, queuedText } from '../data/bookingQueue';
 import { offlineData } from '../data/offline';
@@ -134,6 +136,32 @@ const changesLocation = computed(
 const changesStatus = computed(
     () => device.value !== null && status.value !== null && status.value !== device.value.status,
 );
+/**
+ * Die Buchung führt in die Werkstatt (Standort mit Aufgabe `workshop` oder eines seiner Fächer, aus einem anderen
+ * Standort): „einsatzbereit“ ist dann gesperrt (01.12.2026); fertig meldet „Fertig gewartet“ auf „Wartung“.
+ */
+const workshops = computed(() => workshopLocationIds(locationStore.state.locations ?? []));
+const intoWorkshop = computed(
+    () =>
+        device.value !== null &&
+        changesLocation.value &&
+        locationId.value !== null &&
+        workshops.value.has(locationId.value) &&
+        !workshops.value.has(device.value.location.id),
+);
+/** „in Wartung“ wurde beim Wählen der Werkstatt vorbelegt (nicht vom Nutzer). */
+let presetMaintenance = false;
+watch(intoWorkshop, (value) => {
+    if (value && status.value === 'ready') {
+        chosenStatus.value = device.value?.status === 'maintenance' ? null : 'maintenance';
+        presetMaintenance = true;
+    } else if (!value && presetMaintenance) {
+        presetMaintenance = false;
+        if (chosenStatus.value === 'maintenance') {
+            chosenStatus.value = null;
+        }
+    }
+});
 /** „Speichern“ nur mit einer Änderung von Standort oder Status (T4). */
 const hasChanges = computed(() => changesLocation.value || changesStatus.value);
 /** Kommentar ohne Änderung: Hinweis, denn ein Kommentar allein wird nicht gebucht. */
@@ -269,6 +297,10 @@ function pickLocation(id: number): void {
 }
 
 function pickStatus(value: BookableStatus): void {
+    if (value === 'ready' && intoWorkshop.value) {
+        return;
+    }
+    presetMaintenance = false;
     chosenStatus.value = value === device.value?.status ? null : value;
 }
 
@@ -692,6 +724,10 @@ async function submit(
                             :class="`status-choice-${value}`"
                             type="button"
                             :aria-pressed="value === status"
+                            :disabled="value === 'ready' && intoWorkshop"
+                            :aria-describedby="
+                                value === 'ready' && intoWorkshop ? 'workshop-hint' : undefined
+                            "
                             data-testid="status-choice"
                             @click="pickStatus(value)"
                         >
@@ -701,6 +737,14 @@ async function submit(
                             {{ STATUS_LABELS[value] }}
                         </button>
                     </div>
+                    <p
+                        v-if="intoWorkshop"
+                        id="workshop-hint"
+                        class="workshop-hint"
+                        data-testid="workshop-hint"
+                    >
+                        {{ WORKSHOP_READY_HINT }}
+                    </p>
                 </section>
 
                 <section class="device-section">
@@ -994,6 +1038,17 @@ async function submit(
     hyphens: auto;
     overflow-wrap: anywhere;
     cursor: pointer;
+}
+
+.status-choice:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.workshop-hint {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: var(--font-size-sm);
 }
 
 .status-symbol {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FirefightingEquipment\Tests\Integration\Device;
 
 use FirefightingEquipment\Api\V1\Returns\PublicReturnHandler;
+use FirefightingEquipment\Api\V1\Returns\PublicReturnSuggestHandler;
 use FirefightingEquipment\Api\V1\Returns\ReturnPointHandler;
 use FirefightingEquipment\Api\V1\Returns\ReturnProcessHandler;
 use FirefightingEquipment\Auth\PublicReturnThrottle;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
  * TenantRoutePermissionsTest.
  */
 #[CoversClass(PublicReturnHandler::class)]
+#[CoversClass(PublicReturnSuggestHandler::class)]
 #[CoversClass(ReturnPointHandler::class)]
 #[CoversClass(ReturnProcessHandler::class)]
 #[CoversClass(ReturnPointRepository::class)]
@@ -128,6 +130,54 @@ final class ReturnTest extends DeviceApiTestCase
             self::assertSame(200, $response->statusCode(), $code . ': ' . $response->body());
             self::assertSame(['identifier' => 'HRT 16', 'device_type' => 'Atemschutzmaske', 'location' => 'Rückgabe', 'conditions' => ['ok', 'used', 'defective']], self::json($response), $code);
         }
+    }
+
+    public function testSuggestListsOnlyLentEquipmentRankedLikeTheSearch(): void
+    {
+        $this->lend('HRT 120');
+        $this->lend('M12');
+        $this->lend('MA 12', ['scan_code' => 'ABC-77']);
+        $this->createViaApi('M 12 B');
+        [, $key] = $this->lentDevice('HRT 16');
+
+        $names = static fn (array $json): array => array_column($json['suggestions'], 'identifier');
+        $response = $this->publicCall('returns/suggest', ['key' => $key, 'q' => '12']);
+        self::assertSame(200, $response->statusCode(), $response->body());
+        // Nicht verliehenes M 12 B fehlt; genaue Zahl vor „beginnt mit“.
+        self::assertSame(['M12', 'MA 12', 'HRT 120'], $names(self::json($response)));
+        self::assertSame(['identifier' => 'M12', 'device_type' => 'Atemschutzmaske'], self::json($response)['suggestions'][0]);
+        self::assertSame(['HRT 16', 'HRT 120'], $names(self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => 'hrt 1']))));
+        self::assertSame(['MA 12'], $names(self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => 'ABC-77']))));
+        self::assertSame([], $names(self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => '  ']))));
+        self::assertSame([], $names(self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => '%']))));
+    }
+
+    public function testSuggestShowsAtMostEightAndNeedsAValidKey(): void
+    {
+        for ($i = 1; $i <= 9; ++$i) {
+            $this->lend('M' . $i);
+        }
+        $key = $this->renewKey();
+
+        self::assertCount(PublicReturnSuggestHandler::MAX_SUGGESTIONS, self::json($this->publicCall('returns/suggest', ['key' => $key, 'q' => 'm']))['suggestions']);
+        self::assertSame(8, PublicReturnSuggestHandler::MAX_SUGGESTIONS);
+        $before = (int) $this->pdo()->query("SELECT COUNT(*) FROM fe_auth_attempts WHERE action = 'public_return'")->fetchColumn();
+        self::assertSame(400, $this->publicCall('returns/suggest', ['key' => str_repeat('a', 43), 'q' => 'M1'])->statusCode());
+        self::assertSame(400, $this->publicCall('returns/suggest', ['key' => $key, 'q' => 'M1', 'name' => 'x'])->statusCode(), 'unbekanntes Feld');
+        self::assertSame(400, $this->publicCall('returns/suggest', ['key' => $key])->statusCode(), 'q fehlt');
+        $after = (int) $this->pdo()->query("SELECT COUNT(*) FROM fe_auth_attempts WHERE action = 'public_return'")->fetchColumn();
+        self::assertSame($before + 1, $after, 'nur der falsche Schlüssel zählt');
+    }
+
+    public function testSuggestIsThrottledLikeTheOtherReturnRequests(): void
+    {
+        $key = $this->renewKey();
+        for ($i = 0; $i < 20; ++$i) {
+            $this->publicCall('returns/check', ['key' => $key, 'code' => 'X' . $i]);
+        }
+
+        $response = $this->publicCall('returns/suggest', ['key' => $key, 'q' => 'M']);
+        self::assertSame(429, $response->statusCode(), $response->body());
     }
 
     public function testCheckRejectsWrongKeyUnknownCodeAndEquipmentThatIsNotLent(): void

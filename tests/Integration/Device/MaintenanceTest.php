@@ -190,6 +190,47 @@ final class MaintenanceTest extends DeviceApiTestCase
         self::assertSame(['state_changed', $this->adminId, $this->workshop, $this->store, 'maintenance', 'ready', null], self::state($this->events($a['id'])[1]));
     }
 
+    public function testReadyIsRejectedWhenBookedIntoTheWorkshopButFinishingThereStaysPossible(): void
+    {
+        $this->enableTasks();
+        $a = $this->createViaApi('A-1');
+        $fach = $this->createSubLocation($this->tenantId, $this->workshop, ['name' => 'Regal', 'kind' => 'room']);
+
+        foreach ([['location_id' => $this->workshop], ['location_id' => $this->workshop, 'status' => 'ready'], ['location_id' => $fach]] as $body) {
+            $response = $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $a['version'], ...$body]);
+            self::assertSame(409, $response->statusCode(), json_encode($body, JSON_THROW_ON_ERROR));
+            self::assertStringContainsString('„Fertig gewartet“', self::json($response)['message']);
+        }
+        $bulk = self::json($this->api('POST', 'devices/bulk/state', ['devices' => [['id' => $a['id'], 'version' => $a['version'], 'location_id' => $this->workshop]]]));
+        self::assertSame('rule_violation', $bulk['results'][0]['error']['error']);
+
+        $in = self::json($this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $a['version'], 'location_id' => $this->workshop, 'status' => 'maintenance']))['device'];
+        self::assertSame([$this->workshop, 'maintenance'], [$in['location']['id'], $in['status']]);
+        // Innerhalb der Werkstatt: ins Fach und „Fertig gewartet“ (einsatzbereit, Standort bleibt) gehen.
+        $moved = self::json($this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $in['version'], 'location_id' => $fach]))['device'];
+        $done = $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $moved['version'], 'status' => 'ready']);
+        self::assertSame(200, $done->statusCode(), $done->body());
+        self::assertSame('ready', self::json($done)['device']['status']);
+    }
+
+    public function testOfflineBookingOfReadyIntoTheWorkshopBecomesMaintenance(): void
+    {
+        $this->enableTasks();
+        $a = $this->createViaApi('A-1');
+
+        $response = $this->api('POST', 'devices/' . $a['id'] . '/state', [
+            'version' => $a['version'],
+            'location_id' => $this->workshop,
+            'client_ref' => '7d0c1e9a-3b4f-4c2d-9e8f-1a2b3c4d5e6f',
+            'occurred_at' => gmdate('Y-m-d\TH:i:s\Z', time() - 60),
+        ]);
+
+        self::assertSame(200, $response->statusCode(), $response->body());
+        $device = self::json($response)['device'];
+        self::assertSame([$this->workshop, 'maintenance'], [$device['location']['id'], $device['status']]);
+        self::assertSame('applied', self::json($response)['result']['outcome']);
+    }
+
     public function testNothingChangesWithoutTargetOrWithBadBodies(): void
     {
         $this->enableTasks(withStore: false, withWorkshop: false);

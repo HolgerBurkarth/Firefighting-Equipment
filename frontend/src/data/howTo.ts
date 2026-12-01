@@ -13,8 +13,12 @@ export interface HowToStep {
 /** Rückgabe ohne Anmeldung (Aushang `ReturnPoster`, Seite `rueckgabe`). */
 export const RETURN_STEPS: readonly HowToStep[] = [
     { art: 'scan', title: 'QR-Code scannen', text: 'Handy-Kamera auf den Aushang halten' },
-    { art: 'number', title: 'Nummer eingeben', text: 'Steht auf dem Etikett der Ausrüstung' },
-    { art: 'condition', title: 'Zustand und Name', text: 'Auswählen und Namen eintragen' },
+    {
+        art: 'number',
+        title: 'Hinzufügen',
+        text: 'Nummer tippen oder Etikett scannen, auch mehrere',
+    },
+    { art: 'condition', title: 'Name und Zustand', text: 'Eintragen, dann „Alle zurückgeben“' },
     { art: 'shelf', title: 'Ablegen', text: 'Ausrüstung ins Regal legen' },
 ];
 

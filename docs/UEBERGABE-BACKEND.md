@@ -8,6 +8,56 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-01 – „Werkstatt: „einsatzbereit“ beim Hineinbuchen gesperrt (Server lehnt ab, offline „in Wartung“)“
+
+Anmerkung Phil (M09 „einsatzbereit“ in „ASW TUT“ gebucht); keine Migration, keine neue Route:
+
+- `POST devices/{id}/state` und `POST devices/bulk/state` (online): Führt die Buchung IN eine Werkstatt (Standort mit der
+  Aufgabe `workshop` oder eines seiner Fächer, aus einem Standort außerhalb dieser Werkstatt) und wäre der Status danach
+  `ready` (auch ohne Feld `status` bei einsatzbereiter Ausrüstung), 409 `rule_violation` mit
+  `DeviceRepository::WORKSHOP_READY_MESSAGE` (in der Sammelaktion als Fehler des Eintrags). Innerhalb der Werkstatt bleibt
+  „Fertig gewartet“ (nur `status: ready`, Standort bleibt) und das Umbuchen in ein Fach erlaubt.
+- Offline-Buchung (`occurred_at`): statt abzulehnen wird `ready` zu `maintenance` („Wirklichkeit gewinnt“, die Ausrüstung liegt
+  in der Werkstatt).
+- Tests: `MaintenanceTest` (`testReadyIsRejectedWhenBookedIntoTheWorkshopButFinishingThereStaysPossible`,
+  `testOfflineBookingOfReadyIntoTheWorkshopBecomesMaintenance`). CLAUDE.md: "Standorte und Geräte", Wartung.
+
+## 2026-12-01 – „Buchung auf einen Leihnehmer legt den Verleih an (Variante A)“
+
+Verleih ohne das Fenster „Verleihen“ (Anmerkung Phil, Hattingen; Entscheidung Holger: Variante A; keine Migration, kein neuer
+Status, `ClientApi` unverändert):
+
+- Jede Buchung, die eine Ausrüstung auf einen Standort mit der Aufgabe „Ausgeliehen an“ oder auf ein Fach eines solchen Standorts
+  bringt, legt in derselben Transaktion den Eintrag in `fe_device_loans` an (`DeviceRepository::applyState`,
+  `LoanRepository::isBorrowerTarget`, `lendByBooking`): `POST devices/{id}/state` (auch offline mit `occurred_at`),
+  `POST devices/bulk/state`, `POST devices/swap` (der Ersatz kommt an den Standort beim Leihnehmer) und `reinstate`.
+  Ansprechpartner, „Rückgabe bis“ und Kommentar bleiben leer, `lent_by` = das buchende Konto. Ein anderer offener Verleih der
+  Ausrüstung wird geschlossen. Der Eintrag im Verlauf heißt „Verliehen“ (`action` = `lent`).
+- `POST loans` unverändert (legt den Eintrag selbst an, mit Ansprechpartner usw.); die Rückgabe ohne Anmeldung bucht nie auf
+  einen Leihnehmer.
+- `GET loans`: `borrower.name` eines Verleihs an ein Fach ist der Pfad („FF Nachbar / Kiste“), `borrower.id` die ID des Fachs.
+- `POST locations/{id}/task`: Die Aufgabe „Ausgeliehen an“ lässt sich auch dann nicht entfernen, wenn nur in einem Fach etwas
+  verliehen ist (409 wie bisher).
+- Tests: `LoanTest` (`testBookingToABorrowerCreatesTheLoan`, `testBookingToAFachOfABorrowerAndOnlyAStatusChangeLeaveNoDoubleLoan`,
+  `testBulkBookingToABorrowerLendsEachDevice`, `testSwapAtABorrowerLendsTheReplacement`,
+  `testLendViaLoansStillCreatesExactlyOneLoanWithItsDetails`, `testWithoutTheTaskABookingStaysAPlainRebooking`). CLAUDE.md:
+  "Standorte und Geräte", Verleih.
+
+## 2026-12-01 – „Rückgabe: mehrere Ausrüstungen als Liste, Vorschläge beim Tippen (returns/suggest) und Kamera-Scan“
+
+Neue öffentliche Route für die Rückgabeseite (Wunsch Feuerwehr, Anmerkungen Phil; keine Migration):
+
+- `POST returns/suggest {key, q}` (`Access::Public`, nur unter Städten, `PublicReturnSuggestHandler`) →
+  `{suggestions: [{identifier, device_type}]}`: höchstens 8 (`MAX_SUGGESTIONS`) VERLIEHENE Ausrüstungen, deren Nummer
+  (Leerzeichen und Groß-/Kleinschreibung egal) den Text enthält oder deren Scan-Code genau passt
+  (`LoanRepository::suggestLoaned`); geordnet wie die Suche der App (genau, Zahl der Nummer, beginnt mit, enthält; je Stufe
+  natürlich nach Nummer). Nur Nummer und Typ, nichts sonst. Unbekannte Felder oder fehlendes `q` → 400.
+- Bremse wie die übrigen Rückgabe-Anfragen (`PublicReturnThrottle`): gesperrt → 429; ein ungültiger Schlüssel zählt als
+  Fehlversuch (400), ein leeres Ergebnis nicht (Tippen erzeugt viele Anfragen).
+- `returns/check` und `returns` unverändert; die App sendet mehrere Rückgaben nacheinander über `POST returns`.
+- Tests: `ReturnTest` (`testSuggestListsOnlyLentEquipmentRankedLikeTheSearch`, `testSuggestShowsAtMostEightAndNeedsAValidKey`,
+  `testSuggestIsThrottledLikeTheOtherReturnRequests`), `TenantRoutePermissionsTest`. CLAUDE.md: "Standorte und Geräte", Rückgabe.
+
 ## 2026-11-16 – „Claude-Zugang je Stadt freischaltbar (T17)“
 
 Claude-Zugang je Stadt statt fest nur `test` (Entscheidung Holger 16.11.2026, T17):

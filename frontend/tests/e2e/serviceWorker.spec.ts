@@ -183,6 +183,19 @@ test.describe('Service Worker', () => {
                 await fetch(new URL(path, document.baseURI));
             }, users);
             await expect.poll(() => cachedPaths(page, 'ff-assets')).toEqual([users]);
+            // Nach der Installation fragt die App build.json (checkUncontrolled); erst danach endet der Test,
+            // sonst bricht das Schließen die Anfrage ab und WebKit meldet einen Skriptfehler (01.12.2026).
+            await expect
+                .poll(() =>
+                    page.evaluate(() => {
+                        const trace = JSON.parse(
+                            sessionStorage.getItem('ff-update-trace') ?? '[]',
+                        ) as { event: string }[];
+                        const events = trace.map((entry) => entry.event);
+                        return events.lastIndexOf('build') > events.lastIndexOf('statechange');
+                    }),
+                )
+                .toBe(true);
         });
     });
 });

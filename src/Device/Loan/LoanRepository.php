@@ -71,6 +71,35 @@ final readonly class LoanRepository
     }
 
     /**
+     * Leihnehmer eines Ziel-Standorts (01.12.2026, „Variante A“, Hattingen): der Standort selbst, wenn er die Aufgabe
+     * „Ausgeliehen an“ hat, oder ein Fach eines solchen Standorts; sonst null. Aktiv muss er nicht sein (das prüft
+     * die Buchung).
+     */
+    public function isBorrowerTarget(Tenant $tenant, int $locationId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT 1 FROM fe_locations l LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = l.tenant_id'
+            . " WHERE l.id = ? AND l.tenant_id = ? AND (l.task = 'borrower' OR p.task = 'borrower')",
+        );
+        $stmt->execute([$locationId, $tenant->id]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /**
+     * Verleih zu einer gewöhnlichen Buchung auf einen Leihnehmer (01.12.2026, Variante A): in der Transaktion der
+     * Buchung; Ansprechpartner, „Rückgabe bis“ und Kommentar bleiben leer. Ein anderer offener Verleih der
+     * Ausrüstung wird geschlossen (sie hat ihren Leihnehmer verlassen).
+     */
+    public function lendByBooking(Tenant $tenant, int $deviceId, int $locationId, int $userId): void
+    {
+        $this->pdo->prepare('UPDATE fe_device_loans SET returned_at = UTC_TIMESTAMP() WHERE tenant_id = ? AND device_id = ? AND returned_at IS NULL')
+            ->execute([$tenant->id, $deviceId]);
+        $this->pdo->prepare('INSERT INTO fe_device_loans (tenant_id, device_id, borrower_location_id, lent_by) VALUES (?, ?, ?, ?)')
+            ->execute([$tenant->id, $deviceId, $locationId, $userId]);
+    }
+
+    /**
      * Arbeit für DeviceRepository::returnLoaned (Rückgabe, P2.6): der offene Verleih der Ausrüstung muss
      * existieren und sie muss noch beim Leihnehmer stehen; er wird in derselben Transaktion geschlossen.
      *
@@ -114,6 +143,73 @@ final readonly class LoanRepository
         $row = $stmt->fetch();
 
         return is_array($row) ? ['id' => (int) $row['id'], 'identifier' => (string) $row['identifier'], 'device_type' => (string) $row['type_name']] : null;
+    }
+
+    /** Höchstens so viele Kandidaten liest `suggestLoaned` aus der Datenbank, bevor es ordnet. */
+    private const int SUGGEST_CANDIDATES = 200;
+
+    /**
+     * Vorschläge für die Rückgabe ohne Anmeldung (01.12.2026): verliehene Ausrüstung, deren Nummer (Leerzeichen und
+     * Groß-/Kleinschreibung egal) den Text enthält oder deren Scan-Code genau passt. Geordnet wie die Suche der App
+     * (gekürzt): 1 Nummer bzw. Scan-Code genau, 2 eine Zahl der Nummer genau („12“ → MA 12, M12), 3 Nummer oder ein
+     * Teil beginnt damit, 4 irgendwo; innerhalb einer Stufe natürlich nach Nummer. Nur Nummer und Typ.
+     *
+     * @return list<array{identifier: string, device_type: string}>
+     */
+    public function suggestLoaned(Tenant $tenant, string $query, int $limit): array
+    {
+        $query = trim($query);
+        if ($query === '' || mb_strlen($query) > 200 || !mb_check_encoding($query, 'UTF-8')) {
+            return [];
+        }
+        $compact = (string) preg_replace('/\s+/u', '', $query);
+        $pattern = '%' . addcslashes($compact, '%_\\'). '%';
+        $stmt = $this->pdo->prepare(
+            'SELECT d.identifier, d.scan_code, t.name AS type_name FROM fe_device_loans l'
+            . ' JOIN fe_devices d ON d.id = l.device_id AND d.tenant_id = l.tenant_id'
+            . ' JOIN fe_device_types t ON t.id = d.device_type_id AND t.tenant_id = d.tenant_id'
+            . ' WHERE l.tenant_id = ? AND ' . self::OPEN
+            . " AND (REPLACE(d.identifier_key, ' ', '') LIKE REPLACE(LOWER(?), 'ẞ', 'ß') OR d.scan_code = ?)"
+            . ' ORDER BY d.id LIMIT ' . self::SUGGEST_CANDIDATES,
+        );
+        $stmt->execute([$tenant->id, $pattern, $query]);
+        $key = mb_strtolower($compact);
+        $ranked = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $identifier = (string) $row['identifier'];
+            $ranked[] = [
+                'tier' => self::suggestTier($identifier, $row['scan_code'] === $query, $key),
+                'identifier' => $identifier,
+                'device_type' => (string) $row['type_name'],
+            ];
+        }
+        usort($ranked, static fn (array $a, array $b): int => $a['tier'] <=> $b['tier'] ?: strnatcasecmp($a['identifier'], $b['identifier']));
+
+        return array_map(
+            static fn (array $entry): array => ['identifier' => $entry['identifier'], 'device_type' => $entry['device_type']],
+            array_slice($ranked, 0, $limit),
+        );
+    }
+
+    private static function suggestTier(string $identifier, bool $scanCodeMatches, string $key): int
+    {
+        $compact = mb_strtolower((string) preg_replace('/\s+/u', '', $identifier));
+        if ($compact === $key || $scanCodeMatches) {
+            return 1;
+        }
+        $withoutZeros = static fn (string $value): string => ltrim($value, '0') === '' ? '0' : ltrim($value, '0');
+        if (preg_match('/^\d+$/', $key) === 1) {
+            preg_match_all('/\d+/', $identifier, $numbers);
+            if (in_array($withoutZeros($key), array_map($withoutZeros, $numbers[0]), true)) {
+                return 2;
+            }
+        }
+        $parts = preg_split('/[\s\-\/.]+/u', mb_strtolower($identifier), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (str_starts_with($compact, $key) || array_any($parts, static fn (string $part): bool => str_starts_with($part, $key))) {
+            return 3;
+        }
+
+        return 4;
     }
 
     /**
@@ -193,14 +289,15 @@ final readonly class LoanRepository
     public function listOpen(Tenant $tenant, int $limit): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT l.id, l.device_id, l.borrower_location_id AS borrower_id, b.name AS borrower, l.contact, l.due_back_on, l.comment,'
+            "SELECT l.id, l.device_id, l.borrower_location_id AS borrower_id, IF(pb.id IS NULL, b.name, CONCAT(pb.name, ' / ', b.name)) AS borrower, l.contact, l.due_back_on, l.comment,"
             . " l.lent_at, l.lent_by AS lent_by_id, IF(u.status = 'deleted', CONCAT('Gelöschter Benutzer #', u.id), COALESCE(NULLIF(u.display_name, ''), u.name)) AS lent_by_name"
             . ' FROM fe_device_loans l'
             . ' JOIN fe_devices d ON d.id = l.device_id AND d.tenant_id = l.tenant_id'
             . ' JOIN fe_locations b ON b.id = l.borrower_location_id AND b.tenant_id = l.tenant_id'
+            . ' LEFT JOIN fe_locations pb ON pb.id = b.parent_id AND pb.tenant_id = b.tenant_id'
             . ' JOIN fe_users u ON u.id = l.lent_by AND u.tenant_id = l.tenant_id'
             . ' WHERE l.tenant_id = ? AND ' . self::OPEN
-            . ' ORDER BY NATURAL_SORT_KEY(b.name), l.due_back_on IS NULL, l.due_back_on, l.id LIMIT ' . $limit,
+            . " ORDER BY NATURAL_SORT_KEY(IF(pb.id IS NULL, b.name, CONCAT(pb.name, ' / ', b.name))), l.due_back_on IS NULL, l.due_back_on, l.id LIMIT " . $limit,
         );
         $stmt->execute([$tenant->id]);
 

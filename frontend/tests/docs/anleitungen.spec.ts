@@ -430,6 +430,22 @@ function api(role: Role): Record<string, MockResponse | ((request: MockRequest) 
         },
         'GET api/v1/devices/22': { status: 200, body: { device: fullDevice(RETURNED) } },
         'POST api/v1/return-points/90/renew': { status: 200, body: { key: 'K'.repeat(43) } },
+        'POST api/v1/returns/check': (request) => {
+            const { code } = request.body as { code: string };
+            return {
+                status: 200,
+                body: { identifier: code, device_type: 'Atemschutzgerät', location: 'Rückgabe' },
+            };
+        },
+        'POST api/v1/returns/suggest': {
+            status: 200,
+            body: {
+                suggestions: [
+                    { identifier: 'PA 20', device_type: 'Atemschutzgerät' },
+                    { identifier: 'PA 21', device_type: 'Atemschutzgerät' },
+                ],
+            },
+        },
         'GET api/v1/stock': {
             status: 200,
             body: { locations: [STOCK_ENTRY], summary: { locations: 1, out_of_service: 1 } },
@@ -757,6 +773,49 @@ const loans: Build = async (page) => {
         shot: await shoot(page, [
             { target: page.getByTestId('lend-open'), label: 'Verleihen' },
             { target: page.getByTestId('loan-row').first(), label: 'Verliehen, überfällig' },
+        ]),
+    };
+};
+
+const lend: Build = async (page) => {
+    await desktop(page);
+    await page.goto('/firefighting/test/verleih');
+    await page.getByTestId('lend-open').click();
+    const dialog = page.getByTestId('form-dialog');
+    await dialog.getByTestId('lend-code').fill('1');
+    await expect(dialog.getByTestId('lend-suggestion').first()).toBeVisible();
+    return {
+        title: 'Verleihen: Nummer tippen oder scannen',
+        text: 'Tippen Sie die Nummer; passende Ausrüstung erscheint darunter, Antippen nimmt sie in die Liste. „Mit der Kamera scannen“ liest mehrere Etiketten nacheinander ein; „Fertig“ führt zurück ins Fenster.',
+        shot: await shoot(page, [
+            { target: dialog.getByTestId('lend-code'), label: 'Nummer tippen' },
+            { target: dialog.getByTestId('lend-suggestions'), label: 'Vorschlag antippen' },
+            { target: dialog.getByTestId('lend-scan'), label: 'Mehrere mit der Kamera scannen' },
+        ]),
+    };
+};
+
+const returnPhone: Build = async (page) => {
+    await phone(page);
+    await page.goto(`/firefighting/test/rueckgabe#schluessel=${'K'.repeat(43)}`);
+    await page.getByTestId('return-name').fill('Herr Maier');
+    for (const code of ['PA 16', 'PA 17']) {
+        await page.getByTestId('return-code').fill(code);
+        await page.getByTestId('return-check').click();
+        await expect(page.getByTestId('return-list')).toContainText(code);
+    }
+    // Vom Namen bis zur Liste in einem Bild („Alle zurückgeben“ steht darunter).
+    await page.getByTestId('return-name').evaluate((element) => {
+        element.scrollIntoView({ block: 'start' });
+    });
+    return {
+        title: 'Rückgabe am Handy (für den Boten)',
+        text: 'Wer Ausrüstung zurückbringt, scannt den QR-Code des Aushangs und braucht kein Konto. Name einmal eintragen, dann jede Ausrüstung hinzufügen: Nummer tippen (passende Nummern erscheinen darunter) oder mit der Kamera mehrere Etiketten nacheinander scannen. Den Zustand gibt es für alle oder je Teil. „Alle zurückgeben“ sendet die Liste; der Beleg nennt jedes angekommene Teil.',
+        shot: await shoot(page, [
+            { target: page.getByTestId('return-name'), label: 'Name einmal' },
+            { target: page.getByTestId('return-code'), label: 'Nummer tippen' },
+            { target: page.getByTestId('return-scan'), label: 'Oder mehrere scannen' },
+            { target: page.getByTestId('return-list'), label: 'Zustand je Teil' },
         ]),
     };
 };
@@ -1163,7 +1222,9 @@ const GUIDES: readonly GuideSpec[] = [
             newDevice,
             maintenance,
             loans,
+            lend,
             returns,
+            returnPhone,
             posterReturn,
             stock,
             notices,
