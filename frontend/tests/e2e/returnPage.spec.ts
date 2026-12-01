@@ -80,7 +80,11 @@ function suggest(request: MockRequest): MockResponse {
     const { q } = request.body as { q: string };
     const hits = Object.entries(LENT)
         .filter(([identifier]) => identifier.replace(/ /g, '').includes(q.replace(/ /g, '')))
-        .map(([identifier, type]) => ({ identifier, device_type: type }));
+        .map(([identifier, type]) => ({
+            identifier,
+            device_type: type,
+            tier: identifier.endsWith(` ${q}`) ? 2 : 4,
+        }));
     return { status: 200, body: { suggestions: hits } };
 }
 
@@ -227,6 +231,38 @@ test.describe('Mit Schlüssel', () => {
             { key: KEY, code: 'HRT 17', name: 'Frau Weber', condition: 'defective' },
             { key: KEY, code: 'HRT 17', name: 'Frau Weber', condition: 'defective' },
         ]);
+    });
+
+    test('Enter mit einem Teil der Nummer: einziger Treffer wird genommen, sonst antippen', async ({
+        page,
+    }) => {
+        await page.goto(`/firefighting/test/rueckgabe#schluessel=${KEY}`);
+        await page.getByTestId('return-code').fill('16');
+        await page.getByTestId('return-code').press('Enter');
+        await expect(page.getByTestId('return-list')).toContainText('HRT 16');
+        await expect(page.getByTestId('return-code')).toHaveValue('');
+
+        await page.getByTestId('return-code').fill('1');
+        await page.getByTestId('return-check').click();
+        // Nur noch HRT 17 offen (HRT 16 steht in der Liste) → genommen.
+        await expect(page.getByTestId('return-row')).toHaveCount(2);
+
+        await page
+            .getByTestId('return-row')
+            .first()
+            .getByRole('button', { name: 'Entfernen' })
+            .click();
+        await page
+            .getByTestId('return-row')
+            .first()
+            .getByRole('button', { name: 'Entfernen' })
+            .click();
+        await page.getByTestId('return-code').fill('HRT');
+        await page.getByTestId('return-check').click();
+        await expect(page.getByTestId('return-problem')).toHaveText(
+            '2 Ausrüstungen passen zu „HRT“ – bitte unten antippen.',
+        );
+        await expect(page.getByTestId('return-suggestion')).toHaveCount(2);
     });
 
     test('mit der Kamera mehrere Codes nacheinander', async ({ page }) => {

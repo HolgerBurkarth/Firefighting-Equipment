@@ -196,3 +196,13 @@ Punkte nach `docs/usability/BENUTZERTEST-2026-11.md`.
 - Nicht live geprüft: Zustandsknöpfe im Tauschen-Fenster (Browser-Test in fünf Profilen grün, Bild in der Anleitung).
 - ☐ Offen für Holger: Rückgabe am Handy über einen gedruckten Aushang an einer Sammelstelle; Fenster „Tauschen“ am Handy.
 - Zurückgesetzt: M91 einsatzbereit im Lager Gerätehaus, Aushänge der Kleiderkammer und von Ippingen abgeschaltet, nichts verliehen; Abläufe und Aufgaben bleiben stehen.
+
+## Runde 01.12.2026: Anmerkungen Phil (Build `77a89725442d`, Test-Stadt, Claude in Chrome)
+
+- ☑ Verleihen: „9“ im Nummernfeld zeigt Vorschläge in der Reihenfolge der Suche (HRT 9, M9, PA 9, M90, M91, M92) mit Typ und Standort; Antippen von M90 nimmt sie in die Liste, das Feld ist danach leer. Fenster abgebrochen, nichts verliehen.
+- ☑ Hattingen (Variante A): M90 per `POST devices/134/state` auf Hattingen umgebucht → `GET loans` zeigt den Verleih an „Hattingen“ ohne Ansprechpartner und Frist, Verlauf „Verliehen“.
+- ☑ Werkstatt: M91 (einsatzbereit) ohne Status in die Atemschutzwerkstatt → 409 „In die Werkstatt kommt Ausrüstung nur „in Wartung“ oder „defekt“ …“; M91 blieb im Lager Gerätehaus.
+- ☑ Rückgabe: Aushang Ippingen kurz erzeugt; `returns/suggest` mit „9“ → nur M90 (verliehen), falscher Schlüssel → 400; Rückgabeseite: Name, „9“ → Vorschlag M90, Antippen → Zeile in „Zurückgeben (1)“, „Zurückgeben“ → Fortschritt „0 von 1 gesendet …“, Beleg „Danke – Ihre Rückgabe ist angekommen“ mit „M90 (Live-Testtyp 2) · In Ordnung · heute 15:19“ und „Abgelegt in „Ippingen““.
+- Nicht live prüfbar: Kamera (Dauer-Scan in Verleihen und Rückgabe), Handscanner, iPhone.
+- ☐ Offen für Holger: mehrere Etiketten nacheinander mit der Handy-Kamera scannen (Verleihen und Rückgabe); Rückgabe mehrerer Teile am Handy; Werkstatt-Hinweis am Handy beim Umbuchen.
+- Zurückgesetzt: M90 einsatzbereit in HLF 20 / G1 (Verleih damit beendet), Aushang Ippingen abgeschaltet, nichts verliehen, nichts in der Rückgabe; M91 unverändert.

@@ -4,6 +4,9 @@ import {
     dueText,
     germanDate,
     groupLoans,
+    bestSuggestions,
+    chooseText,
+    lendBestMatches,
     lendProblem,
     lendSuggestions,
     loansSummary,
@@ -177,5 +180,36 @@ describe('lendSuggestions', () => {
     it('zeigt ohne Eingabe nichts und höchstens die Grenze', () => {
         expect(lendSuggestions(list, '  ', [])).toEqual([]);
         expect(lendSuggestions(list, 'm', [], 2)).toHaveLength(2);
+    });
+});
+
+describe('Enter ohne genaue Nummer (Anmerkung Phil)', () => {
+    const list = [
+        device(1, { identifier: 'MA 12' }),
+        device(2, { identifier: 'HRT 120' }),
+        device(3, { identifier: 'M5' }),
+        device(4, { identifier: 'M 5 B' }),
+    ];
+
+    it('genau eine in der besten Stufe', () => {
+        expect(lendBestMatches(list, '12', []).map((entry) => entry.identifier)).toEqual(['MA 12']);
+        expect(lendBestMatches(list, '12', [1]).map((entry) => entry.identifier)).toEqual([
+            'HRT 120',
+        ]);
+    });
+
+    it('mehrere gleich gut, keine', () => {
+        expect(lendBestMatches(list, '5', [])).toHaveLength(2);
+        expect(lendBestMatches(list, 'xyz', [])).toEqual([]);
+        expect(chooseText('5', 2)).toBe('2 Ausrüstungen passen zu „5“ – bitte unten antippen.');
+    });
+
+    it('beste Stufe der Vorschläge vom Server', () => {
+        expect(
+            bestSuggestions([
+                { identifier: 'MA 12', deviceType: 'M', tier: 2 },
+                { identifier: 'HRT 120', deviceType: 'F', tier: 3 },
+            ]).map((entry) => entry.identifier),
+        ).toEqual(['MA 12']);
     });
 });

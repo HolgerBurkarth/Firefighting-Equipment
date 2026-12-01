@@ -152,9 +152,10 @@ final readonly class LoanRepository
      * Vorschläge für die Rückgabe ohne Anmeldung (01.12.2026): verliehene Ausrüstung, deren Nummer (Leerzeichen und
      * Groß-/Kleinschreibung egal) den Text enthält oder deren Scan-Code genau passt. Geordnet wie die Suche der App
      * (gekürzt): 1 Nummer bzw. Scan-Code genau, 2 eine Zahl der Nummer genau („12“ → MA 12, M12), 3 Nummer oder ein
-     * Teil beginnt damit, 4 irgendwo; innerhalb einer Stufe natürlich nach Nummer. Nur Nummer und Typ.
+     * Teil beginnt damit, 4 irgendwo; innerhalb einer Stufe natürlich nach Nummer. Nur Nummer, Typ und Stufe (`tier`, 1–4: die App übernimmt bei Enter den einzigen
+     * Treffer der besten Stufe).
      *
-     * @return list<array{identifier: string, device_type: string}>
+     * @return list<array{identifier: string, device_type: string, tier: int}>
      */
     public function suggestLoaned(Tenant $tenant, string $query, int $limit): array
     {
@@ -186,7 +187,7 @@ final readonly class LoanRepository
         usort($ranked, static fn (array $a, array $b): int => $a['tier'] <=> $b['tier'] ?: strnatcasecmp($a['identifier'], $b['identifier']));
 
         return array_map(
-            static fn (array $entry): array => ['identifier' => $entry['identifier'], 'device_type' => $entry['device_type']],
+            static fn (array $entry): array => ['identifier' => $entry['identifier'], 'device_type' => $entry['device_type'], 'tier' => $entry['tier']],
             array_slice($ranked, 0, $limit),
         );
     }

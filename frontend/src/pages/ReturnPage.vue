@@ -13,7 +13,14 @@ import type { ApiError } from '../api/client';
 import { errorMessage } from '../auth/errorMessages';
 import CodeScanner from '../components/CodeScanner.vue';
 import ErrorNotice from '../components/ErrorNotice.vue';
-import { conditionLabel, RETURN_CONDITIONS, returnProblem, returnSubmitLabel } from '../data/loans';
+import {
+    bestSuggestions,
+    chooseText,
+    conditionLabel,
+    RETURN_CONDITIONS,
+    returnProblem,
+    returnSubmitLabel,
+} from '../data/loans';
 import { eventTimeText } from '../data/changeTime';
 import HowToSteps from '../components/HowToSteps.vue';
 import { RETURN_STEPS } from '../data/howTo';
@@ -212,7 +219,34 @@ async function addCode(text: string): Promise<AddOutcome> {
     return { kind: 'added', found };
 }
 
-async function onAdd(text = code.value.trim()): Promise<boolean> {
+/**
+ * Die Nummer gibt es so nicht (z. B. „12“ statt „MA 12“, Anmerkung Phil, 01.12.2026): Vorschläge vom Server holen;
+ * genau einer in der besten Stufe → ihn nehmen, mehrere → zeigen und antippen lassen.
+ */
+async function addClosest(text: string): Promise<AddOutcome | null> {
+    if (key.value === null) {
+        return null;
+    }
+    const result = await suggestReturn(key.value, text);
+    if (!result.ok) {
+        return null;
+    }
+    const open = result.data.filter(
+        (entry) => !rows.value.some((row) => row.identifier === entry.identifier),
+    );
+    const best = bestSuggestions(open);
+    const [only] = best;
+    if (only !== undefined && best.length === 1) {
+        return addCode(only.identifier);
+    }
+    if (best.length > 1) {
+        suggestions.value = open;
+        return { kind: 'problem', message: chooseText(text, best.length) };
+    }
+    return null;
+}
+
+async function onAdd(text = code.value.trim(), typed = true): Promise<boolean> {
     if (busy.value || key.value === null) {
         return false;
     }
@@ -227,7 +261,10 @@ async function onAdd(text = code.value.trim()): Promise<boolean> {
     }
     busy.value = true;
     clearSuggestions();
-    const outcome = await addCode(text);
+    let outcome = await addCode(text);
+    if (typed && outcome.kind === 'problem' && !keyInvalid.value) {
+        outcome = (await addClosest(text)) ?? outcome;
+    }
     busy.value = false;
     switch (outcome.kind) {
         case 'added':
@@ -251,7 +288,7 @@ async function onAdd(text = code.value.trim()): Promise<boolean> {
 }
 
 function pick(suggestion: ReturnSuggestion): void {
-    void onAdd(suggestion.identifier);
+    void onAdd(suggestion.identifier, false);
 }
 
 function removeRow(row: ReturnRow): void {
