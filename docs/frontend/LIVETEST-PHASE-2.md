@@ -206,3 +206,4 @@ Punkte nach `docs/usability/BENUTZERTEST-2026-11.md`.
 - Nicht live prüfbar: Kamera (Dauer-Scan in Verleihen und Rückgabe), Handscanner, iPhone.
 - ☐ Offen für Holger: mehrere Etiketten nacheinander mit der Handy-Kamera scannen (Verleihen und Rückgabe); Rückgabe mehrerer Teile am Handy; Werkstatt-Hinweis am Handy beim Umbuchen.
 - Zurückgesetzt: M90 einsatzbereit in HLF 20 / G1 (Verleih damit beendet), Aushang Ippingen abgeschaltet, nichts verliehen, nichts in der Rückgabe; M91 unverändert.
+- Nachtrag (Build `d52cac3d0422`): ☑ Verleihen, „95“ + Enter → M95 direkt in der Liste; „9“ + Enter → „3 Ausrüstungen passen zu „9“ – bitte unten antippen.“ mit den Vorschlägen. Fenster abgebrochen, nichts verliehen. Rückgabeseite mit Teilnummer nur im Browser-Test geprüft (ohne Aushang).

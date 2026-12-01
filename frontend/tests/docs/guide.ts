@@ -135,6 +135,7 @@ body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #1b2430; fo
 .step { break-inside: avoid; display: flex; gap: 7mm; margin: 0 0 9mm; align-items: flex-start; }
 .step.stack { flex-direction: column; gap: 3mm; }
 .sheet .step.stack:only-child .text { flex: none; }
+.sheet .chapter ~ .step.stack .text { flex: none; }
 .step .head { display: flex; gap: 3mm; align-items: center; }
 .step .no { flex: none; width: 8mm; height: 8mm; border-radius: 50%; background: #b71c1c; color: #fff; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-size: 12pt; }
 .step h2 { margin: 0; font-size: 15pt; }
@@ -151,49 +152,126 @@ body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #1b2430; fo
 .num { position: absolute; transform: translate(-35%, -45%); width: 5.5mm; height: 5.5mm; border-radius: 50%; background: #d81b60; color: #fff; font-weight: 700; font-size: 9pt; line-height: 5.5mm; text-align: center; }
 .legend { list-style: none; margin: 2mm 0 0; padding: 0; font-size: 9.5pt; line-height: 1.35; color: #3a4655; }
 .legend li { margin: 0.6mm 0; }
+.toc { page-break-after: always; }
+.toc h1 { font-size: 22pt; margin: 0 0 6mm; color: #b71c1c; }
+.toc .ch { margin: 0 0 5mm; break-inside: avoid; }
+.toc .ch-head { display: flex; gap: 3mm; align-items: baseline; font-size: 14pt; font-weight: 700; border-bottom: 0.3mm solid #d5dbe3; padding-bottom: 1mm; }
+.toc .ch-head .page { margin-left: auto; font-weight: 400; color: #5b6675; font-size: 11pt; }
+.toc .ch-for { margin: 1mm 0 1.5mm; color: #5b6675; font-size: 10pt; }
+.toc ol { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 8mm; font-size: 10.5pt; }
+.toc li { margin: 0.8mm 0; break-inside: avoid; }
+.toc li b { display: inline-block; min-width: 9mm; color: #b71c1c; }
+.chapter { flex: none; background: #b71c1c; color: #fff; padding: 6mm 8mm; border-radius: 3mm; }
+.chapter .label { font-size: 10pt; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.06em; }
+.chapter h1 { margin: 1mm 0 2mm; font-size: 22pt; line-height: 1.15; }
+.chapter p { margin: 0; font-size: 11pt; }
+.step .no.wide { width: auto; min-width: 8mm; padding: 0 2mm; border-radius: 4mm; }
 .num-inline { display: inline-block; width: 4.6mm; height: 4.6mm; border-radius: 50%; background: #d81b60; color: #fff; font-weight: 700; font-size: 8pt; line-height: 4.6mm; text-align: center; }
 `;
+
+/** Kapitel einer Gesamtanleitung: beginnt auf einer neuen Seite mit einem Kopf (Titel, für wen). */
+export interface Chapter {
+    readonly title: string;
+    /** Für wen das Kapitel ist und worum es geht (ein Satz). */
+    readonly intro: string;
+    readonly steps: readonly Step[];
+}
 
 export interface Guide {
     readonly file: string;
     readonly role: string;
     readonly intro: string;
     readonly can: readonly string[];
-    readonly steps: readonly Step[];
+    /** Ohne Kapitel: die Schritte, durchnummeriert. */
+    readonly steps?: readonly Step[];
+    /** Gesamtanleitung (Admin): Kapitel mit Inhaltsverzeichnis, Schritte als „2.3“. */
+    readonly chapters?: readonly Chapter[];
 }
 
-/** Setzt die Schritte zu einem PDF zusammen und liefert dessen Pfad. */
-export async function renderGuide(page: Page, guide: Guide): Promise<string> {
-    const rendered = guide.steps.map((step, index) => {
-        const shot = step.shot;
-        const stack = !shot?.mobile;
-        const figs =
-            shot?.mobile === true
-                ? step.shot2
-                    ? `<div class="figs">${figure(shot)}${figure(step.shot2)}</div>`
-                    : figure(shot)
-                : '';
-        return `<section class="step ${stack ? 'stack' : ''}">
+function renderStep(step: Step, no: string): string {
+    const shot = step.shot;
+    const stack = !shot?.mobile;
+    const figs =
+        shot?.mobile === true
+            ? step.shot2
+                ? `<div class="figs">${figure(shot)}${figure(step.shot2)}</div>`
+                : figure(shot)
+            : '';
+    return `<section class="step ${stack ? 'stack' : ''}">
                 ${figs}
                 <div class="text">
-                    <div class="head"><span class="no">${String(index + 1)}</span><h2>${escapeHtml(step.title)}</h2></div>
+                    <div class="head"><span class="no${no.length > 2 ? ' wide' : ''}">${escapeHtml(no)}</span><h2>${escapeHtml(step.title)}</h2></div>
                     <p>${escapeHtml(step.text)}</p>
                 </div>
                 ${shot !== null && !shot.mobile ? figure(shot) : ''}
             </section>`;
-    });
+}
+
+/**
+ * Seiten der Schritte: je Seite zwei Schritte; ein Kapitel beginnt auf einer neuen Seite mit seinem Kopf und einem
+ * Schritt. Liefert die Seiten und je Kapitel die Seitenzahl (Deckblatt 1, Inhaltsverzeichnis 2).
+ */
+function chapterSheets(chapters: readonly Chapter[]): { sheets: string[]; pages: number[] } {
     const sheets: string[] = [];
-    for (let i = 0; i < rendered.length; i += 2) {
-        sheets.push(`<div class="sheet">${rendered.slice(i, i + 2).join('')}</div>`);
+    const pages: number[] = [];
+    chapters.forEach((chapter, c) => {
+        pages.push(3 + sheets.length);
+        const steps = chapter.steps.map((step, i) =>
+            renderStep(step, `${String(c + 1)}.${String(i + 1)}`),
+        );
+        const head = `<header class="chapter"><div class="label">Kapitel ${String(c + 1)}</div><h1>${escapeHtml(chapter.title)}</h1><p>${escapeHtml(chapter.intro)}</p></header>`;
+        // Ein Schritt ohne Bild (nur Text) nimmt den nächsten mit auf die erste Seite des Kapitels.
+        const first = chapter.steps[0]?.shot === null ? 2 : 1;
+        sheets.push(`<div class="sheet">${head}${steps.slice(0, first).join('')}</div>`);
+        for (let i = first; i < steps.length; i += 2) {
+            sheets.push(`<div class="sheet">${steps.slice(i, i + 2).join('')}</div>`);
+        }
+    });
+    return { sheets, pages };
+}
+
+function tableOfContents(chapters: readonly Chapter[], pages: readonly number[]): string {
+    const items = chapters
+        .map((chapter, c) => {
+            const steps = chapter.steps
+                .map(
+                    (step, i) =>
+                        `<li><b>${String(c + 1)}.${String(i + 1)}</b>${escapeHtml(step.title)}</li>`,
+                )
+                .join('');
+            return `<div class="ch"><div class="ch-head"><span>${String(c + 1)}</span><span>${escapeHtml(chapter.title)}</span><span class="page">Seite ${String(pages[c] ?? '')}</span></div>
+                <p class="ch-for">${escapeHtml(chapter.intro)}</p><ol>${steps}</ol></div>`;
+        })
+        .join('');
+    return `<section class="toc"><h1>Inhalt</h1>${items}</section>`;
+}
+
+/** Setzt die Schritte zu einem PDF zusammen und liefert dessen Pfad. */
+export async function renderGuide(page: Page, guide: Guide): Promise<string> {
+    let steps: string;
+    let toc = '';
+    if (guide.chapters !== undefined) {
+        const { sheets, pages } = chapterSheets(guide.chapters);
+        toc = tableOfContents(guide.chapters, pages);
+        steps = sheets.join('');
+    } else {
+        const rendered = (guide.steps ?? []).map((step, index) =>
+            renderStep(step, String(index + 1)),
+        );
+        const sheets: string[] = [];
+        for (let i = 0; i < rendered.length; i += 2) {
+            sheets.push(`<div class="sheet">${rendered.slice(i, i + 2).join('')}</div>`);
+        }
+        steps = sheets.join('');
     }
-    const steps = sheets.join('');
     const can = guide.can.map((c) => `<li>${escapeHtml(c)}</li>`).join('');
     const html = `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Anleitung ${escapeHtml(guide.role)}</title><style>${STYLE}</style></head><body>
         <section class="cover">
             <div class="band"><h1>Anleitung für ${escapeHtml(guide.role)}</h1><p>${escapeHtml(guide.intro)}</p></div>
             <div class="can"><h2>Das können Sie</h2><ul>${can}</ul></div>
-            <p class="note">Ausrüstungsverwaltung der Feuerwehr · Stand November 2026. Alle Bilder zeigen erfundene Beispieldaten.</p>
+            <p class="note">Ausrüstungsverwaltung der Feuerwehr · Stand Dezember 2026. Alle Bilder zeigen erfundene Beispieldaten.</p>
         </section>
+        ${toc}
         ${steps}
     </body></html>`;
     mkdirSync(OUT_DIR, { recursive: true });
