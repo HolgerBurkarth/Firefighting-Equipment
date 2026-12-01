@@ -565,10 +565,10 @@ function reset(): void {
                                 data-testid="return-row"
                             >
                                 <div class="row-head">
-                                    <span
-                                        ><strong>{{ row.identifier }}</strong>
-                                        <span class="muted"> {{ row.deviceType }}</span></span
-                                    >
+                                    <span class="row-name">
+                                        <strong>{{ row.identifier }}</strong>
+                                        <span class="muted">{{ row.deviceType }}</span>
+                                    </span>
                                     <button
                                         class="btn btn-small"
                                         type="button"
@@ -787,6 +787,13 @@ function reset(): void {
     justify-content: space-between;
     gap: 6px 12px;
     min-height: var(--touch-min);
+}
+
+.row-name {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    min-width: 0;
 }
 
 .row-conditions {
