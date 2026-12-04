@@ -47,6 +47,8 @@ final class DeviceSummaryTest extends InspectionApiTestCase
                     ['status' => 'defective', 'status_label' => 'defekt', 'count' => 2],
                     ['status' => 'used', 'status_label' => 'benutzt', 'count' => 0],
                 ],
+                'on_loan' => 0,
+                'ready_on_loan' => 0,
             ],
             'inspection' => ['overdue' => 1, 'due_soon' => 2, 'due_soon_days' => 30, 'without_date' => 2],
         ], $json);
@@ -68,6 +70,8 @@ final class DeviceSummaryTest extends InspectionApiTestCase
                     ['status' => 'defective', 'status_label' => 'defekt', 'count' => 0],
                     ['status' => 'used', 'status_label' => 'benutzt', 'count' => 0],
                 ],
+                'on_loan' => 0,
+                'ready_on_loan' => 0,
             ],
             'inspection' => ['overdue' => 0, 'due_soon' => 0, 'due_soon_days' => 30, 'without_date' => 0],
         ], $this->get('device-summary'));

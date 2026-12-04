@@ -54,6 +54,16 @@ final class DeviceText
     }
 
     /**
+     * Grund eines Verleihs außer Haus bzw. Vorschlag dafür (eine Zeile, höchstens 100 Zeichen; 04.12.2026).
+     *
+     * @throws InvalidDeviceValueException
+     */
+    public static function reason(?string $value): ?string
+    {
+        return self::check($value, 'Der Grund', self::MAX_LENGTH, false);
+    }
+
+    /**
      * Notiz beim Erledigen eines Hinweises (höchstens 500 Zeichen, Zeilenumbrüche erlaubt).
      *
      * @throws InvalidDeviceValueException

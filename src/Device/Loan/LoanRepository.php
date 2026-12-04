@@ -25,22 +25,37 @@ final readonly class LoanRepository
     }
 
     /**
-     * Der Standort des Leihnehmers: aktiv, Ebene 1, Aufgabe „Ausgeliehen an“.
+     * Der Standort des Leihnehmers: aktiv, Ebene 1, Aufgabe „Ausgeliehen an“; `away` = Standort für den Verleih
+     * außer Haus (dort ist ein Grund Pflicht).
      *
-     * @return array{id: int, name: string}
+     * @return array{id: int, name: string, away: bool}
      *
      * @throws InvalidDeviceValueException unbekannt, fremd oder ohne die Aufgabe
      */
     public function borrower(Tenant $tenant, int $locationId): array
     {
-        $stmt = $this->pdo->prepare("SELECT id, name FROM fe_locations WHERE id = ? AND tenant_id = ? AND task = 'borrower' AND active = 1");
+        $stmt = $this->pdo->prepare("SELECT id, name, is_away FROM fe_locations WHERE id = ? AND tenant_id = ? AND task = 'borrower' AND active = 1");
         $stmt->execute([$locationId, $tenant->id]);
         $row = $stmt->fetch();
         if (!is_array($row)) {
             throw new InvalidDeviceValueException('Der Leihnehmer wurde nicht gefunden. Verliehen wird nur an Standorte mit der Aufgabe „Ausgeliehen an“.');
         }
 
-        return ['id' => (int) $row['id'], 'name' => (string) $row['name']];
+        return ['id' => (int) $row['id'], 'name' => (string) $row['name'], 'away' => (int) $row['is_away'] === 1];
+    }
+
+    /**
+     * Der Standort für den Verleih außer Haus (aktiv, Aufgabe „Ausgeliehen an“, Kennzeichen is_away) oder null.
+     *
+     * @return array{id: int, name: string}|null
+     */
+    public function awayLocation(Tenant $tenant): ?array
+    {
+        $stmt = $this->pdo->prepare("SELECT id, name FROM fe_locations WHERE tenant_id = ? AND task = 'borrower' AND is_away = 1 AND active = 1");
+        $stmt->execute([$tenant->id]);
+        $row = $stmt->fetch();
+
+        return is_array($row) ? ['id' => (int) $row['id'], 'name' => (string) $row['name']] : null;
     }
 
     /**
@@ -49,9 +64,9 @@ final readonly class LoanRepository
      *
      * @throws DeviceRuleViolationException die Ausrüstung ist schon verliehen
      */
-    public function lending(Tenant $tenant, int $userId, int $borrowerLocationId, ?string $contact, ?string $dueBackOn, ?string $comment): \Closure
+    public function lending(Tenant $tenant, int $userId, int $borrowerLocationId, ?string $contact, ?string $dueBackOn, ?string $comment, ?string $reason = null): \Closure
     {
-        return function (Device $current) use ($tenant, $userId, $borrowerLocationId, $contact, $dueBackOn, $comment): void {
+        return function (Device $current) use ($tenant, $userId, $borrowerLocationId, $contact, $dueBackOn, $comment, $reason): void {
             $stmt = $this->pdo->prepare(
                 'SELECT l.id, l.borrower_location_id, b.name FROM fe_device_loans l JOIN fe_locations b ON b.id = l.borrower_location_id AND b.tenant_id = l.tenant_id'
                 . ' WHERE l.tenant_id = ? AND l.device_id = ? AND l.returned_at IS NULL FOR UPDATE',
@@ -65,8 +80,8 @@ final readonly class LoanRepository
                 $this->pdo->prepare('UPDATE fe_device_loans SET returned_at = UTC_TIMESTAMP() WHERE id = ?')->execute([(int) $open['id']]);
             }
             $this->pdo->prepare(
-                'INSERT INTO fe_device_loans (tenant_id, device_id, borrower_location_id, contact, due_back_on, comment, lent_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            )->execute([$tenant->id, $current->id, $borrowerLocationId, $contact, $dueBackOn, $comment, $userId]);
+                'INSERT INTO fe_device_loans (tenant_id, device_id, borrower_location_id, contact, due_back_on, comment, reason, lent_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            )->execute([$tenant->id, $current->id, $borrowerLocationId, $contact, $dueBackOn, $comment, $reason, $userId]);
         };
     }
 
@@ -285,12 +300,13 @@ final readonly class LoanRepository
     /**
      * Offene Verleihe nach Leihnehmer und „Rückgabe bis“ (ohne Datum zuletzt).
      *
-     * @return list<array<string, mixed>> Zeilen mit id, device_id, borrower_id, borrower, contact, due_back_on, comment, lent_at, lent_by_id, lent_by_name
+     * @return list<array<string, mixed>> Zeilen mit id, device_id, borrower_id, borrower, contact, due_back_on, comment, reason, away, lent_at, lent_by_id, lent_by_name
      */
     public function listOpen(Tenant $tenant, int $limit): array
     {
         $stmt = $this->pdo->prepare(
-            "SELECT l.id, l.device_id, l.borrower_location_id AS borrower_id, IF(pb.id IS NULL, b.name, CONCAT(pb.name, ' / ', b.name)) AS borrower, l.contact, l.due_back_on, l.comment,"
+            "SELECT l.id, l.device_id, l.borrower_location_id AS borrower_id, IF(pb.id IS NULL, b.name, CONCAT(pb.name, ' / ', b.name)) AS borrower, l.contact, l.due_back_on, l.comment, l.reason,"
+            . ' COALESCE(pb.is_away, b.is_away) AS away,'
             . " l.lent_at, l.lent_by AS lent_by_id, IF(u.status = 'deleted', CONCAT('Gelöschter Benutzer #', u.id), COALESCE(NULLIF(u.display_name, ''), u.name)) AS lent_by_name"
             . ' FROM fe_device_loans l'
             . ' JOIN fe_devices d ON d.id = l.device_id AND d.tenant_id = l.tenant_id'

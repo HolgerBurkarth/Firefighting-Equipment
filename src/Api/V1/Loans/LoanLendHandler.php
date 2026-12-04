@@ -25,12 +25,15 @@ use FirefightingEquipment\Notification\DeviceLogNotifier;
 
 /**
  * POST api/v1/loans (Bereich `loans` Ändern, Phase 2, P2.5): verleiht Ausrüstung. Body {devices: [{id,
- * version}], borrower_location_id, contact?, due_back_on? (JJJJ-MM-TT), comment?}, höchstens
+ * version}], borrower_location_id, contact?, due_back_on? (JJJJ-MM-TT), reason?, comment?}, höchstens
  * DeviceBulkHandler::MAX_DEVICES Einträge. Der Leihnehmer ist ein aktiver Standort mit der Aufgabe
  * „Ausgeliehen an“. Je Ausrüstung eine eigene Transaktion: Buchung auf den Standort des Leihnehmers
  * (Status bleibt, Verlauf „Umgebucht“) und der Eintrag des Verleihs gemeinsam; Teilerfolg erlaubt.
  * Schon verliehene, ausgesonderte und veraltete Einträge sind Fehler dieses Eintrags. Antwort wie die
  * Sammelaktionen der Liste (results, summary) plus `borrower`; danach eine Sammelmail „Log“.
+ * Verleih außer Haus (04.12.2026, Wunsch Phil): Ist der Leihnehmer der Standort „Außer Haus“ (is_away), ist
+ * `reason` Pflicht (höchstens 100 Zeichen, z. B. „Lehrgang“); sonst freiwillig. Der Verlauf trägt „Grund: …“ als
+ * Kommentar (mit dem Kommentar dahinter, zusammen höchstens 500 Zeichen).
  */
 final readonly class LoanLendHandler implements RequestHandler
 {
@@ -46,7 +49,7 @@ final readonly class LoanLendHandler implements RequestHandler
         $entries = [];
         $seen = [];
         try {
-            foreach (DeviceFields::bulkEntries($context, DeviceBulkHandler::MAX_DEVICES, ['borrower_location_id', 'contact', 'due_back_on']) as $index => $entry) {
+            foreach (DeviceFields::bulkEntries($context, DeviceBulkHandler::MAX_DEVICES, ['borrower_location_id', 'contact', 'due_back_on', 'reason']) as $index => $entry) {
                 try {
                     DeviceFields::rejectUnknown($entry, ['id', 'version']);
                     $id = DeviceFields::deviceId($entry);
@@ -64,16 +67,27 @@ final readonly class LoanLendHandler implements RequestHandler
             $dueValue = $context->optionalStringField('due_back_on');
             $due = $dueValue === null ? null : DeviceDate::fromString($dueValue, 'Das Datum der Rückgabe');
             $comment = DeviceFields::comment($context);
+            $reason = DeviceText::reason($context->optionalStringField('reason'));
             $borrower = $loans->borrower($tenant, $borrowerId);
         } catch (DeviceException $e) {
             throw DeviceErrors::http($e);
+        }
+        if ($borrower['away'] && $reason === null) {
+            throw HttpException::invalidRequest(sprintf('Für den Verleih „%s“ ist ein Grund Pflicht (z. B. Lehrgang, Übung, Reparatur).', $borrower['name']));
+        }
+        $eventComment = $comment;
+        if ($reason !== null) {
+            $eventComment = 'Grund: ' . $reason . ($comment === null ? '' : ' · ' . $comment);
+            if (mb_strlen($eventComment) > DeviceText::COMMENT_MAX_LENGTH) {
+                throw HttpException::invalidRequest(sprintf('Grund und Kommentar dürfen zusammen höchstens %d Zeichen lang sein.', DeviceText::COMMENT_MAX_LENGTH - 10));
+            }
         }
 
         $change = new DeviceStateChange(
             $borrower['id'],
             null,
             true,
-            $loans->lending($tenant, $user->id, $borrower['id'], $contact, $due?->value, $comment),
+            $loans->lending($tenant, $user->id, $borrower['id'], $contact, $due?->value, $comment, $reason),
             action: EventAction::Lent,
         );
 
@@ -83,7 +97,7 @@ final readonly class LoanLendHandler implements RequestHandler
         foreach ($entries as [$id, $version]) {
             $recorder->reset();
             try {
-                $result = $devices->book($tenant, $user->id, $id, $version, $change, $comment);
+                $result = $devices->book($tenant, $user->id, $id, $version, $change, $eventComment);
             } catch (HttpException | DeviceException $e) {
                 $error = $e instanceof HttpException ? $e : DeviceErrors::http($e);
                 $results[] = DeviceBulkHandler::result($id, 'error', false, $devices->find($tenant, $id), $error);
@@ -108,6 +122,6 @@ final readonly class LoanLendHandler implements RequestHandler
             DeviceLogNotifier::fromContext($context)->bulkChanged($tenant, $user, $changed);
         }
 
-        return new JsonResponse(['results' => $results, 'summary' => ['total' => count($results), ...$counts], 'borrower' => $borrower]);
+        return new JsonResponse(['results' => $results, 'summary' => ['total' => count($results), ...$counts], 'borrower' => ['id' => $borrower['id'], 'name' => $borrower['name']]]);
     }
 }

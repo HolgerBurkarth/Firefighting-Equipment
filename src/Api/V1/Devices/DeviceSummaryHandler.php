@@ -18,10 +18,11 @@ use FirefightingEquipment\Permission\AreaLevel;
 
 /**
  * GET api/v1/device-summary (angemeldet): Zahlen für die Startseite ohne ausgesonderte Geräte,
- * Antwort {today, devices {total, by_status [{status, status_label, count}]}, inspection {overdue,
+ * Antwort {today, devices {total, by_status [{status, status_label, count}], on_loan, ready_on_loan}, inspection {overdue,
  * due_soon, due_soon_days, without_date}}. Fenster wie bei inspection-due mit Standard 30 Tage;
  * keine Parameter, eine Abfrage. Nur für Admins zusätzlich notices {open} (offene Hinweise, zweite
- * Abfrage); bei user fehlt das Feld.
+ * Abfrage); bei user fehlt das Feld. on_loan = verliehen (bei einem Leihnehmer), ready_on_loan = davon
+ * einsatzbereit; die App zählt sie nicht als einsatzbereit (04.12.2026, Wunsch Phil; by_status bleibt nach Status).
  */
 final readonly class DeviceSummaryHandler implements RequestHandler
 {
@@ -41,7 +42,7 @@ final readonly class DeviceSummaryHandler implements RequestHandler
 
         $body = [
             'today' => $summary->window->today,
-            'devices' => ['total' => $summary->total(), 'by_status' => $byStatus],
+            'devices' => ['total' => $summary->total(), 'by_status' => $byStatus, 'on_loan' => $summary->onLoan, 'ready_on_loan' => $summary->readyOnLoan],
             'inspection' => [
                 'overdue' => $summary->overdue,
                 'due_soon' => $summary->dueSoon,

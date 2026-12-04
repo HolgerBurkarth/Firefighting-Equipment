@@ -65,7 +65,8 @@ final readonly class DeviceRepository
         . ' l.name AS location_name, p.name AS parent_name, d.status, d.serial_number, d.manufacturer, d.model,'
         . ' d.procured_on, d.next_inspection_due, d.note, d.version, d.created_at, d.updated_at,'
         . ' d.state_changed_at, d.state_version, d.spec_id, s.name AS spec_name, d.assigned_to,'
-        . " IF(au.status = 'deleted', CONCAT('Gelöschter Benutzer #', au.id), COALESCE(NULLIF(au.display_name, ''), au.name)) AS assigned_name";
+        . " IF(au.status = 'deleted', CONCAT('Gelöschter Benutzer #', au.id), COALESCE(NULLIF(au.display_name, ''), au.name)) AS assigned_name,"
+        . " (l.task <=> 'borrower' OR p.task <=> 'borrower') AS on_loan";
 
     private const string FROM = ' FROM fe_devices d'
         . ' JOIN fe_device_types t ON t.id = d.device_type_id AND t.tenant_id = d.tenant_id'
@@ -174,8 +175,11 @@ final readonly class DeviceRepository
         [$visible, $visibleParams] = $this->visibility->sql('d');
         $stmt = $this->pdo->prepare(
             'SELECT d.status, COUNT(*) AS devices, SUM(d.next_inspection_due < ?) AS overdue,'
-            . ' SUM(d.next_inspection_due BETWEEN ? AND ?) AS due_soon, SUM(d.next_inspection_due IS NULL) AS without_date'
-            . " FROM fe_devices d WHERE d.tenant_id = ? AND d.status <> 'retired'" . $visible . ' GROUP BY d.status',
+            . ' SUM(d.next_inspection_due BETWEEN ? AND ?) AS due_soon, SUM(d.next_inspection_due IS NULL) AS without_date,'
+            . " SUM(l.task <=> 'borrower' OR p.task <=> 'borrower') AS on_loan"
+            . ' FROM fe_devices d JOIN fe_locations l ON l.id = d.location_id AND l.tenant_id = d.tenant_id'
+            . ' LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = d.tenant_id'
+            . " WHERE d.tenant_id = ? AND d.status <> 'retired'" . $visible . ' GROUP BY d.status',
         );
         $stmt->execute([$window->today, $window->today, $window->until, $tenant->id, ...$visibleParams]);
 
@@ -185,15 +189,19 @@ final readonly class DeviceRepository
                 $byStatus[$status->value] = 0;
             }
         }
-        $overdue = $dueSoon = $withoutDate = 0;
+        $overdue = $dueSoon = $withoutDate = $onLoan = $readyOnLoan = 0;
         foreach ($stmt->fetchAll() as $row) {
             $byStatus[(string) $row['status']] = (int) $row['devices'];
+            $onLoan += (int) $row['on_loan'];
+            if ((string) $row['status'] === DeviceStatus::Ready->value) {
+                $readyOnLoan = (int) $row['on_loan'];
+            }
             $overdue += (int) $row['overdue'];
             $dueSoon += (int) $row['due_soon'];
             $withoutDate += (int) $row['without_date'];
         }
 
-        return new DeviceSummary($window, $byStatus, $overdue, $dueSoon, $withoutDate);
+        return new DeviceSummary($window, $byStatus, $overdue, $dueSoon, $withoutDate, $onLoan, $readyOnLoan);
     }
 
     /**
@@ -1271,6 +1279,10 @@ final readonly class DeviceRepository
         $eventId = (int) $this->pdo->lastInsertId();
         if ($autoLend && $userId !== null) {
             new LoanRepository($this->pdo)->lendByBooking($tenant, $current->id, $locationId, $userId);
+        } elseif ($moved && $action !== EventAction::Lent && $actorName === null) {
+            // Direkte Umbuchung weg vom Leihnehmer beendet den Verleih (04.12.2026, Wunsch Phil); die Rückgabe ohne
+            // Anmeldung ($actorName) und „Verleihen“ schließen ihn selbst.
+            new LoanRepository($this->pdo)->close($tenant, $current->id);
         }
 
         return $eventId;
@@ -1567,6 +1579,7 @@ final readonly class DeviceRepository
             $row['assigned_to'] === null ? null : (int) $row['assigned_to'],
             $row['assigned_name'] === null ? null : (string) $row['assigned_name'],
             (int) $row['type_personal'] === 1,
+            (int) ($row['on_loan'] ?? 0) === 1,
         );
     }
 

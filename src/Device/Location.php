@@ -37,6 +37,8 @@ final readonly class Location
         public bool $isDefaultStore = false,
         /** nur bei task = collection: used, defective oder both */
         public ?string $collectionAccepts = null,
+        /** Standort für den Verleih außer Haus (nur bei task = borrower, höchstens einer je Stadt; 04.12.2026) */
+        public bool $isAway = false,
     ) {
     }
 
@@ -65,6 +67,7 @@ final readonly class Location
             $this->task,
             $this->isDefaultStore,
             $this->collectionAccepts,
+            $this->isAway,
         );
     }
 
@@ -91,6 +94,7 @@ final readonly class Location
             $this->task,
             $this->isDefaultStore,
             $this->collectionAccepts,
+            $this->isAway,
         );
     }
 }

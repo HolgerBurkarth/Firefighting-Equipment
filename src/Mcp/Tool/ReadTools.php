@@ -454,7 +454,9 @@ final class ReadTools
             'Verleih',
             'Verliehene Ausrüstung wie die Seite „Verleih“: offene Verleihe nach Leihnehmer und „Rückgabe bis“ '
             . '(überfällige gekennzeichnet), dazu die möglichen Leihnehmer (borrowers) und die Ausrüstung, die in '
-            . 'der Rückgabe liegt (in_returns). Die Seite gibt es nur in Städten mit freigeschalteter Aufgabe.',
+            . 'der Rückgabe liegt (in_returns). Verleih außer Haus: away_location (Leihnehmer dafür, Grund Pflicht), '
+            . 'reasons (Vorschläge für den Grund), je Verleih away und reason. Die Seite gibt es nur in Städten mit '
+            . 'freigeschalteter Aufgabe.',
             self::schema([
                 'limit' => self::limit('Höchstens so viele Verleihe'),
                 'offset' => self::offset(),
@@ -477,6 +479,8 @@ final class ReadTools
                         'overdue' => $loan['overdue'] ?? false,
                         'days_overdue' => $loan['days_overdue'] ?? 0,
                         'comment' => $loan['comment'] ?? null,
+                        'away' => $loan['away'] ?? false,
+                        'reason' => $loan['reason'] ?? null,
                         'lent_at' => ToolFormat::time($loan['lent_at'] ?? null),
                         'lent_by' => ToolFormat::name($loan['lent_by'] ?? null),
                     ];
@@ -499,8 +503,13 @@ final class ReadTools
                         'paging' => ToolFormat::paging($total, $offset, count($loans)),
                         'borrowers' => array_map(static fn (array $b): array => ['id' => $b['id'] ?? null, 'name' => $b['name'] ?? null], self::list($data['borrowers'] ?? [])),
                         'in_returns' => array_slice($returns, 0, ToolFormat::MAX_LIST),
+                        'away_location' => is_array($data['away_location'] ?? null) ? ['id' => $data['away_location']['id'] ?? null, 'name' => $data['away_location']['name'] ?? null] : null,
+                        'reasons' => array_values(array_map(
+                            static fn (array $r): ?string => is_string($r['name'] ?? null) ? $r['name'] : null,
+                            array_filter(self::list($data['reasons'] ?? []), static fn (array $r): bool => ($r['active'] ?? false) === true),
+                        )),
                     ],
-                    ['loans[].contact', 'loans[].comment', 'loans[].borrower', 'loans[].lent_by', 'borrowers[].name'],
+                    ['loans[].contact', 'loans[].comment', 'loans[].reason', 'loans[].borrower', 'loans[].lent_by', 'borrowers[].name', 'away_location.name', 'reasons[]'],
                 );
             },
         );

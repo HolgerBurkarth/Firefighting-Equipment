@@ -2949,6 +2949,15 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   Wiederaufnehmen), legt in derselben Transaktion den Verleih an (`DeviceRepository::applyState`, `LoanRepository::isBorrowerTarget`,
   `lendByBooking`; Ansprechpartner, „Rückgabe bis“ und Kommentar leer, Verlauf „Verliehen“; ein anderer offener Verleih wird
   geschlossen); `GET loans` nennt bei einem Fach den Pfad. Kein neuer Status, keine Änderung der Client-API.
+  Verleih außer Haus (seit 04.12.2026, Wunsch Phil, Plan `docs/PLAN-VERLEIH-AUSSER-HAUS.md`; Migrationen 0074–0076): Ein
+  Standort mit der Aufgabe „Ausgeliehen an“ kann „für Verleih außer Haus“ sein (`fe_locations.is_away`, höchstens einer je
+  Stadt, `POST locations/{id}/task` mit `is_away`); dort ist der Grund Pflicht (`POST loans` mit `reason`, sonst freiwillig;
+  `fe_device_loans.reason`, Verlauf „Grund: …“). Vorschläge pflegt der Admin (`fe_loan_reasons`, `GET`/`POST loan-reasons`,
+  `POST loan-reasons/{id}`, `LoanReasonRepository`, `loans` Ändern; deaktivierbar, nicht löschbar). `GET loans` mit
+  `reason`, `away`, `away_location`, `reasons`; `borrowers` ohne „Außer Haus“. Kein Status „verliehen“: `on_loan` an jeder
+  Ausrüstung (Standort bzw. übergeordneter mit Aufgabe „Ausgeliehen an“), `device-summary` mit `on_loan`/`ready_on_loan`.
+  Jede Buchung weg vom Leihnehmer (außer der Rückgabe, die selbst schließt) schließt den Verleih (`LoanRepository::close`
+  in `applyState`). Tests `LoanAwayTest`.
   Tests `LoanTest`. Der Verlauf nennt einen Verleih „Verliehen“ (`DeviceEvent::$lent`, seit Runde 13 aus der gespeicherten Spalte `fe_device_events.action` = `lent`, Migration 0065, `EventAction`; nur Standort, kein Status; auch in CSV, „Letzte Aktivitäten", Log-Mail und Claude-Werkzeugen). Die Bezeichnung hängt NICHT mehr von der heutigen Aufgabe des Standorts ab: Schaltet eine Stadt die Aufgabe ab, heißt der Eintrag weiter „Verliehen“; Einträge aus der Zeit vor der Spalte (NULL) heißen „Umgebucht“. `action` wird nur für den Verleih gesetzt (`DeviceStateChange::$action`, `LoanLendHandler`); Rückgabe (Konto fehlt), „Benutzt gemeldet“ (Zielstatus) und Tausch (`swap_id`) beruhen schon auf gespeicherten Angaben, daher dafür kein Wert (CHECK erlaubt bisher nur `lent`, nur bei `state_changed`). Frontend: `LoansPage` (nach einer Aktion zeigt die Seite bis zum neuen Stand „Liste wird aktualisiert …“ statt des alten, womöglich leeren Stands; Meldung „N Ausrüstungen an „X“ verliehen.“; `verleih`, Menü „Verleih“ mit rotem Zähler der überfälligen
   Rückgaben, `PAGE_RIGHTS.loans`), `LendDialog` (Nummer oder Scan-Code per Enter hinzufügen, Leihnehmer, Ansprechpartner,
   „Rückgabe bis“, Kommentar; seit 01.12.2026 Vorschläge beim Tippen `lend-suggestion` aus `lendSuggestions` in

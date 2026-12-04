@@ -33,6 +33,7 @@ final class LocationJson
             'task' => $location->task?->value,
             'is_default_store' => $location->isDefaultStore,
             'collection_accepts' => $location->collectionAccepts,
+            'is_away' => $location->isAway,
             'device_count' => $location->selectable ? $location->deviceCount : null,
         ];
         if ($location->level() === 1) {

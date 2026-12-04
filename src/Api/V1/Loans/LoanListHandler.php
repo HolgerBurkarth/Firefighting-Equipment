@@ -11,6 +11,8 @@ use FirefightingEquipment\Device\DeviceEventRepository;
 use FirefightingEquipment\Device\DeviceFilter;
 use FirefightingEquipment\Device\DeviceRepository;
 use FirefightingEquipment\Device\DeviceSort;
+use FirefightingEquipment\Device\Loan\LoanReason;
+use FirefightingEquipment\Device\Loan\LoanReasonRepository;
 use FirefightingEquipment\Device\Loan\LoanRepository;
 use FirefightingEquipment\Device\Loan\ReturnPointRepository;
 use FirefightingEquipment\Device\LocationRepository;
@@ -28,7 +30,10 @@ use FirefightingEquipment\Time\SystemClock;
 /**
  * GET api/v1/loans (Bereich `loans` Ansehen, Phase 2, P2.5): die offenen Verleihe.
  * Antwort {today, summary {open, overdue}, shown, loans [{id, device (wie GET devices), borrower {id, name},
- * contact, due_back_on, overdue, days_overdue, comment, lent_at, lent_by {id, name}}], borrowers [{id, name}]}.
+ * contact, due_back_on, overdue, days_overdue, comment, reason, away, lent_at, lent_by {id, name}}], borrowers [{id, name}],
+ * away_location {id, name}|null, reasons [{id, name, active}]}. Verleih außer Haus (04.12.2026): `away` = beim Standort
+ * „Außer Haus“ (oder dessen Fach), `reason` = Grund; dieser Standort steht nicht in `borrowers`, sondern in
+ * `away_location`; `reasons` sind die Vorschläge für den Grund (aktive zuerst).
  * `borrowers` sind die aktiven Standorte mit der Aufgabe „Ausgeliehen an“ (Ziele für „Verleihen“),
  * `returns` die Standorte, die einen Aushang haben können ({id, name, kind, link_created_at}: `kind` `returns` =
  * Aufgabe „Rückgabe“, `collection` = Sammelstelle (Rückgabe direkt in die Sammelstelle, Runde 16, nach den
@@ -100,6 +105,8 @@ final readonly class LoanListHandler implements RequestHandler
                 'overdue' => $overdue,
                 'days_overdue' => $overdue ? LocalDate::daysBetween($due, $today) : 0,
                 'comment' => $row['comment'] === null ? null : (string) $row['comment'],
+                'reason' => $row['reason'] === null ? null : (string) $row['reason'],
+                'away' => (int) $row['away'] === 1,
                 'lent_at' => str_replace(' ', 'T', (string) $row['lent_at']) . 'Z',
                 'lent_by' => ['id' => (int) $row['lent_by_id'], 'name' => (string) $row['lent_by_name']],
             ];
@@ -124,12 +131,25 @@ final readonly class LoanListHandler implements RequestHandler
             $labels[$task['task']->value] = $task['label'];
         }
 
+        $away = $loans->awayLocation($tenant);
+        $awayId = $away['id'] ?? null;
+        $borrowers = array_values(array_filter(
+            $locations->withTask($tenant, LocationTask::Borrower),
+            static fn (array $place): bool => $place['id'] !== $awayId,
+        ));
+        $reasons = array_map(
+            static fn (LoanReason $reason): array => LoanReasonHandler::json($reason),
+            new LoanReasonRepository($pdo)->list($tenant),
+        );
+
         return new JsonResponse([
             'today' => $today,
             'summary' => $loans->counts($tenant, $today),
             'shown' => count($items),
             'loans' => $items,
-            'borrowers' => $locations->withTask($tenant, LocationTask::Borrower),
+            'borrowers' => $borrowers,
+            'away_location' => $away,
+            'reasons' => $reasons,
             'returns' => [...$returnPlaces, ...$collectionPlaces],
             'in_returns' => $this->inReturns($tenant, $pdo, $context, array_slice($inReturns, 0, 200)),
             'labels' => ['borrower' => $labels[LocationTask::Borrower->value] ?? LocationTask::Borrower->label(), 'returns' => $labels[LocationTask::Returns->value] ?? LocationTask::Returns->label()],
