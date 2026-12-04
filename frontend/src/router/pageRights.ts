@@ -26,6 +26,7 @@ export const PAGE_RIGHTS = {
     dashboard: (p) => allows(p, 'dashboard'),
     devices: devicesRead,
     'device-details': devicesRead,
+    assignments: devicesRead,
     'device-new': (p) => can(p, 'device.create'),
     'device-import': (p) => can(p, 'csv.import'),
     locations: (p) => allows(p, 'locations'),

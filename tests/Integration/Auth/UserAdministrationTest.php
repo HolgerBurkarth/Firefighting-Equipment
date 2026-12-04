@@ -78,6 +78,7 @@ final class UserAdministrationTest extends AuthTestCase
             'claude_access' => 'off',
             'claude_access_label' => 'Aus',
             'claude_connections' => ['count' => 0, 'last_used_at' => null],
+            'releases' => [],
         ], $locked);
     }
 

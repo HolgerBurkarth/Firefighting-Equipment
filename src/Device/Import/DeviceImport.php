@@ -6,6 +6,7 @@ namespace FirefightingEquipment\Device\Import;
 
 use FirefightingEquipment\Device\DeviceEventWriter;
 use FirefightingEquipment\Device\DeviceField;
+use FirefightingEquipment\Device\DeviceStatus;
 use FirefightingEquipment\Device\EventChannel;
 use FirefightingEquipment\Tenant\Tenant;
 
@@ -36,6 +37,7 @@ final readonly class DeviceImport
         'identifier' => 'identifier',
         'scan_code' => 'scan_code',
         'device_type' => 'device_type_id',
+        'spec' => 'spec_id',
         'serial_number' => 'serial_number',
         'manufacturer' => 'manufacturer',
         'model' => 'model',
@@ -125,6 +127,12 @@ final readonly class DeviceImport
                 $set[] = 'status = ?';
                 $params[] = $row->status->value;
             }
+            // Defekt oder anderer Typ beendet eine Zuordnung (Maskenverwaltung, M3; wie DeviceRepository).
+            $endsAssignment = $device->assignedToId !== null
+                && ($row->status === DeviceStatus::Defective || isset($row->fieldChanges[DeviceField::DeviceType->value]));
+            if ($endsAssignment) {
+                $set[] = 'assigned_to = NULL';
+            }
             if ($row->locationId !== null || $row->status !== null) {
                 // vor version = version + 1 (siehe DeviceRepository::applyState)
                 $set[] = 'state_changed_at = UTC_TIMESTAMP(), state_version = version + 1';
@@ -137,6 +145,9 @@ final readonly class DeviceImport
                     [$old, $new] = $row->fieldChanges[$field->value];
                     $events->fieldChanged($tenant, $device->id, $userId, $field, $old, $new, $comment);
                 }
+            }
+            if ($endsAssignment) {
+                $events->fieldChanged($tenant, $device->id, $userId, DeviceField::AssignedTo, $device->assignedToName, null, $comment);
             }
             if ($row->dueChanged) {
                 $events->dueChanged($tenant, $device->id, $userId, $device->nextInspectionDue, $row->due, $comment);
@@ -171,7 +182,7 @@ final readonly class DeviceImport
             return [];
         }
 
-        $placeholders = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())';
+        $placeholders = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())';
         foreach (array_chunk($rows, self::INSERT_ROWS) as $chunk) {
             $params = [];
             foreach ($chunk as $row) {
@@ -182,6 +193,7 @@ final readonly class DeviceImport
                     $device->identifier->value,
                     $device->scanCode?->value,
                     $device->deviceTypeId,
+                    $device->specId,
                     $device->locationId,
                     $device->status->value,
                     $device->serialNumber,
@@ -193,7 +205,7 @@ final readonly class DeviceImport
                 );
             }
             $this->pdo->prepare(
-                'INSERT INTO fe_devices (tenant_id, identifier, scan_code, device_type_id, location_id, status, serial_number,'
+                'INSERT INTO fe_devices (tenant_id, identifier, scan_code, device_type_id, spec_id, location_id, status, serial_number,'
                 . ' manufacturer, model, procured_on, next_inspection_due, note, version, state_changed_at, state_version,'
                 . ' created_at, updated_at) VALUES '
                 . implode(', ', array_fill(0, count($chunk), $placeholders)),

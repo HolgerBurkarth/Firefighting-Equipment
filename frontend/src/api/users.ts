@@ -58,6 +58,8 @@ export interface AdminUser {
     /** Claude-Zugang (seit Schritt M1; fehlt das Feld, „aus“). */
     readonly claudeAccess: ClaudeAccess;
     readonly claudeConnections: ClaudeConnections;
+    /** Freigegebene Spezifikationen „nur mit Freigabe“ (Maskenverwaltung, M3); fehlt das Feld: keine. */
+    readonly releases: readonly number[];
 }
 
 export function parseAdminUser(json: unknown): AdminUser | null {
@@ -77,7 +79,10 @@ export function parseAdminUser(json: unknown): AdminUser | null {
     const invitationCode = parseInvitationRef(json['invitation_code'] ?? null);
     const claudeAccess = json['claude_access'] ?? 'off';
     const claudeConnections = parseClaudeConnections(json['claude_connections'] ?? null);
+    const releases: unknown = json['releases'] ?? [];
     if (
+        !Array.isArray(releases) ||
+        !releases.every((id) => isId(id)) ||
         (roleId !== null && !isId(roleId)) ||
         roleName === undefined ||
         invitationCode === undefined ||
@@ -123,6 +128,7 @@ export function parseAdminUser(json: unknown): AdminUser | null {
         createdAt,
         claudeAccess: claudeAccess as ClaudeAccess,
         claudeConnections,
+        releases: releases,
     };
 }
 
@@ -332,6 +338,15 @@ export function setUserClaudeAccess(
     fetchFn?: typeof fetch,
 ): Promise<ApiResult<AdminUser>> {
     return userAction(id, 'claude-access', { access }, fetchFn);
+}
+
+/** POST users/{id}/releases {spec_ids}: Freigaben des Kontos ersetzen (Maskenverwaltung, M3). */
+export function setUserReleases(
+    id: number,
+    specIds: readonly number[],
+    fetchFn?: typeof fetch,
+): Promise<ApiResult<AdminUser>> {
+    return userAction(id, 'releases', { spec_ids: specIds }, fetchFn);
 }
 
 /** POST users/{id}/claude-connections/end: alle Claude-Verbindungen des Kontos trennen. */

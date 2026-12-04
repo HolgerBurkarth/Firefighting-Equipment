@@ -17,6 +17,7 @@ use FirefightingEquipment\Device\DeviceRepository;
 use FirefightingEquipment\Device\DeviceStateChange;
 use FirefightingEquipment\Device\DeviceStatus;
 use FirefightingEquipment\Device\LocationRepository;
+use FirefightingEquipment\Device\NoMaintenanceGuard;
 use FirefightingEquipment\Device\Notice\DeviceNoticeRepository;
 use FirefightingEquipment\Http\HttpException;
 use FirefightingEquipment\Http\JsonResponse;
@@ -64,6 +65,7 @@ final readonly class DeviceSwapHandler implements RequestHandler
             if ($status === null || !in_array($status, self::OUT_STATUSES, true)) {
                 throw HttpException::invalidRequest('Das Feld "out_status" muss "used", "defective" oder "maintenance" sein.');
             }
+            NoMaintenanceGuard::check($context->permissions(), $status);
             $locationId = $context->optionalIntField('out_location_id', 1, DeviceFields::MAX_ID);
             $process = false;
             if ($locationId === null && $status !== DeviceStatus::Maintenance) {

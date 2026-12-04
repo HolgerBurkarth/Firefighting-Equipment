@@ -52,22 +52,27 @@ final readonly class DeviceRepository
         'identifier' => 'identifier',
         'scan_code' => 'scan_code',
         'device_type' => 'device_type_id',
+        'spec' => 'spec_id',
         'serial_number' => 'serial_number',
         'manufacturer' => 'manufacturer',
         'model' => 'model',
         'procured_on' => 'procured_on',
         'note' => 'note',
+        'assigned_to' => 'assigned_to',
     ];
 
-    private const string SELECT = 'SELECT d.id, d.identifier, d.scan_code, d.device_type_id, t.name AS type_name, t.single_use AS type_single_use, d.location_id,'
+    private const string SELECT = 'SELECT d.id, d.identifier, d.scan_code, d.device_type_id, t.name AS type_name, t.single_use AS type_single_use, t.personal AS type_personal, d.location_id,'
         . ' l.name AS location_name, p.name AS parent_name, d.status, d.serial_number, d.manufacturer, d.model,'
         . ' d.procured_on, d.next_inspection_due, d.note, d.version, d.created_at, d.updated_at,'
-        . ' d.state_changed_at, d.state_version';
+        . ' d.state_changed_at, d.state_version, d.spec_id, s.name AS spec_name, d.assigned_to,'
+        . " IF(au.status = 'deleted', CONCAT('Gelöschter Benutzer #', au.id), COALESCE(NULLIF(au.display_name, ''), au.name)) AS assigned_name";
 
     private const string FROM = ' FROM fe_devices d'
         . ' JOIN fe_device_types t ON t.id = d.device_type_id AND t.tenant_id = d.tenant_id'
         . ' JOIN fe_locations l ON l.id = d.location_id AND l.tenant_id = d.tenant_id'
         . ' LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = d.tenant_id'
+        . ' LEFT JOIN fe_device_type_specs s ON s.id = d.spec_id AND s.tenant_id = d.tenant_id'
+        . ' LEFT JOIN fe_users au ON au.id = d.assigned_to AND au.tenant_id = d.tenant_id'
         . ' WHERE d.tenant_id = ?';
 
     /**
@@ -295,18 +300,22 @@ final readonly class DeviceRepository
         return $this->transaction(function () use ($tenant, $userId, $device, $comment): int {
             $this->lockActiveLocation($tenant, $device->locationId);
             $this->lockActiveDeviceType($tenant, $device->deviceTypeId);
+            if ($device->specId !== null) {
+                $this->lockSpec($tenant, $device->deviceTypeId, $device->specId, null);
+            }
 
             try {
                 $this->pdo->prepare(
-                    'INSERT INTO fe_devices (tenant_id, identifier, scan_code, device_type_id, location_id, status, serial_number,'
+                    'INSERT INTO fe_devices (tenant_id, identifier, scan_code, device_type_id, spec_id, location_id, status, serial_number,'
                     . ' manufacturer, model, procured_on, next_inspection_due, note, version, state_changed_at, state_version,'
                     . ' created_at, updated_at)'
-                    . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+                    . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
                 )->execute([
                     $tenant->id,
                     $device->identifier->value,
                     $device->scanCode?->value,
                     $device->deviceTypeId,
+                    $device->specId,
                     $device->locationId,
                     $device->status->value,
                     $device->serialNumber,
@@ -353,6 +362,9 @@ final readonly class DeviceRepository
 
             /** @var array<string, array{?string, ?string, int|string|null}> $changed Feld => [alt, neu, Spaltenwert] */
             $changed = [];
+            $typeId = $changes->has(DeviceField::DeviceType) ? (int) $changes->deviceTypeId() : $current->deviceTypeId;
+            // Spezifikation mit gleichem Namen an einem anderen Typ: nur die Spalte, kein Eintrag (alt = neu).
+            $silentSpec = false;
             foreach (DeviceField::cases() as $field) {
                 if (!$changes->has($field)) {
                     continue;
@@ -361,22 +373,47 @@ final readonly class DeviceRepository
                     DeviceField::Identifier => [$changes->identifier()?->value, $changes->identifier()?->value],
                     DeviceField::ScanCode => [$changes->scanCode()?->value, $changes->scanCode()?->value],
                     DeviceField::DeviceType => $this->newDeviceType($tenant, $current, (int) $changes->deviceTypeId()),
+                    DeviceField::Spec => $this->newSpec($tenant, $current, $typeId, $changes->specId()),
+                    DeviceField::AssignedTo => $this->newAssignee($tenant, $current, $typeId, $changes->assignedTo()),
                     DeviceField::ProcuredOn => [$changes->procuredOn()?->value, $changes->procuredOn()?->value],
                     default => [$changes->text($field), $changes->text($field)],
                 };
                 $old = $current->fieldText($field);
                 if ($old !== $new) {
                     $changed[$field->value] = [$old, $new, $column];
+                } elseif ($field === DeviceField::Spec && $column !== $current->specId) {
+                    $silentSpec = true;
                 }
             }
-            if ($changed === []) {
+            // Anderer Typ ohne Angabe der Spezifikation: die bisherige passt nicht mehr und wird entfernt.
+            if ($typeId !== $current->deviceTypeId && !$changes->has(DeviceField::Spec) && $current->specId !== null) {
+                $changed[DeviceField::Spec->value] = [$current->specName, null, null];
+            }
+            // Anderer Typ: eine Zuordnung endet (je Konto und Typ höchstens eine; Maskenverwaltung, M3).
+            if ($typeId !== $current->deviceTypeId && !$changes->has(DeviceField::AssignedTo) && $current->assignedToId !== null) {
+                $changed[DeviceField::AssignedTo->value] = [$current->assignedToName, null, null];
+            }
+            // Neues Konto: dessen bisherige Ausrüstung desselben Typs verliert die Zuordnung (der Admin ersetzt sie).
+            $assignee = $changed[DeviceField::AssignedTo->value][2] ?? null;
+            if (is_int($assignee)) {
+                $other = $this->lockAssigned($tenant, $assignee, $typeId, $id);
+                if ($other !== null) {
+                    $this->endAssignment($tenant, $userId, $other, sprintf('Zuordnung an %s übernommen.', $current->identifier->value));
+                }
+            }
+            if ($changed === [] && !$silentSpec) {
                 return $id;
             }
 
-            $set = implode(', ', array_map(static fn (string $f): string => self::COLUMNS[$f] . ' = ?', array_keys($changed)));
+            $columns = array_column($changed, 2);
+            $set = array_map(static fn (string $f): string => self::COLUMNS[$f] . ' = ?', array_keys($changed));
+            if ($silentSpec) {
+                $set[] = 'spec_id = ?';
+                $columns[] = $changes->specId();
+            }
             try {
-                $this->pdo->prepare('UPDATE fe_devices SET ' . $set . ', version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
-                    ->execute([...array_column($changed, 2), $id, $tenant->id]);
+                $this->pdo->prepare('UPDATE fe_devices SET ' . implode(', ', $set) . ', version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
+                    ->execute([...$columns, $id, $tenant->id]);
             } catch (\PDOException $e) {
                 $identifier = $changes->identifier();
                 $scanCode = $changes->scanCode();
@@ -523,8 +560,11 @@ final readonly class DeviceRepository
         }
         if ($locationId !== $current->locationId) {
             $this->lockActiveLocation($tenant, $locationId, $change->process);
-            if ($status === DeviceStatus::Ready && $this->intoWorkshop($tenant, $current->locationId, $locationId)) {
-                throw DeviceRuleViolationException::because(self::WORKSHOP_READY_MESSAGE);
+            if ($status === DeviceStatus::Ready) {
+                $into = $this->intoTask($tenant, $current->locationId, $locationId);
+                if ($into !== null) {
+                    throw DeviceRuleViolationException::because($into['task'] === 'workshop' ? self::WORKSHOP_READY_MESSAGE : self::COLLECTION_READY_MESSAGE);
+                }
             }
         }
 
@@ -588,9 +628,17 @@ final readonly class DeviceRepository
 
         $locationId = $change->locationId ?? $current->locationId;
         $status = $change->status ?? $current->status;
-        // Offline gebucht: „Wirklichkeit gewinnt“, aber in der Werkstatt ist nichts einsatzbereit (01.12.2026).
-        if ($status === DeviceStatus::Ready && $locationId !== $current->locationId && $this->intoWorkshop($tenant, $current->locationId, $locationId)) {
-            $status = DeviceStatus::Maintenance;
+        // Offline gebucht: „Wirklichkeit gewinnt“, aber in der Werkstatt (01.12.2026) und in der Sammelstelle (04.12.2026)
+        // ist nichts einsatzbereit: Werkstatt → in Wartung, Sammelstelle → benutzt (nimmt sie nur Defekte an: defekt).
+        if ($status === DeviceStatus::Ready && $locationId !== $current->locationId) {
+            $into = $this->intoTask($tenant, $current->locationId, $locationId);
+            if ($into !== null) {
+                $status = match (true) {
+                    $into['task'] === 'workshop' => DeviceStatus::Maintenance,
+                    $into['accepts'] === 'defective' => DeviceStatus::Defective,
+                    default => DeviceStatus::Used,
+                };
+            }
         }
         if ($locationId === $current->locationId && $status === $current->status) {
             return [BookingOutcome::Unchanged, null, null, null];
@@ -881,6 +929,9 @@ final readonly class DeviceRepository
             $typeId = $reinstatement->deviceTypeId ?? $current->deviceTypeId;
             if ($typeId !== $current->deviceTypeId) {
                 $changed[DeviceField::DeviceType->value] = [$current->deviceTypeName, $this->lockActiveDeviceType($tenant, $typeId), $typeId];
+                if ($current->specId !== null) {
+                    $changed[DeviceField::Spec->value] = [$current->specName, null, null];
+                }
             } else {
                 [$typeName, $active] = $this->lockDeviceType($tenant, $typeId);
                 if (!$active) {
@@ -906,6 +957,214 @@ final readonly class DeviceRepository
         }, $tenant);
     }
 
+    /**
+     * Zugeordnete Ausrüstung (Maskenverwaltung, M3; Übersicht „Zuordnungen“), sichtbare, nach Konto und Nummer;
+     * optional nur eines Typs bzw. einer Spezifikation.
+     *
+     * @return list<Device>
+     */
+    public function listAssigned(Tenant $tenant, ?int $deviceTypeId, ?int $specId): array
+    {
+        [$visible, $visibleParams] = $this->visibility->sql('d');
+        $sql = self::SELECT . self::FROM . ' AND d.assigned_to IS NOT NULL' . $visible;
+        $params = [$tenant->id, ...$visibleParams];
+        if ($deviceTypeId !== null) {
+            $sql .= ' AND d.device_type_id = ?';
+            $params[] = $deviceTypeId;
+        }
+        if ($specId !== null) {
+            $sql .= ' AND d.spec_id = ?';
+            $params[] = $specId;
+        }
+        $stmt = $this->pdo->prepare($sql . ' ORDER BY d.assigned_to, NATURAL_SORT_KEY(d.identifier), d.id');
+        $stmt->execute($params);
+
+        return array_map(self::hydrate(...), $stmt->fetchAll());
+    }
+
+    /**
+     * „Mir zuordnen“ (Maskenverwaltung, M3, Aktion device.assign_self): ordnet die Ausrüstung dem eigenen Konto zu.
+     * Nur einsatzbereite Ausrüstung eines persönlich zuordenbaren Typs, die niemandem sonst zugeordnet ist; bei einer
+     * Spezifikation „nur mit Freigabe“ nur mit Freigabe des Kontos. War dem Konto schon Ausrüstung desselben Typs
+     * zugeordnet, wird diese wie „Benutzt melden“ gebucht (Status benutzt, in die Sammelstelle für Benutzte, ohne eine
+     * bleibt der Standort; F4) und verliert die Zuordnung. Der Standort der neuen bleibt. Eine Transaktion.
+     *
+     * @return array{Device, ?Device} [die zugeordnete, die bisherige (null: keine bzw. außerhalb des Datenfilters)]
+     *
+     * @throws DeviceNotFoundException
+     * @throws DeviceVersionConflictException
+     * @throws DeviceRuleViolationException   nicht einsatzbereit, nicht zuordenbar, anderem Konto zugeordnet, ohne Freigabe
+     */
+    public function assignSelf(Tenant $tenant, int $userId, int $id, int $expectedVersion, ?string $comment): array
+    {
+        [$deviceId, $previousId] = $this->atomically(function () use ($tenant, $userId, $id, $expectedVersion, $comment): array {
+            $current = $this->lockForChange($tenant, $id, $expectedVersion);
+            if ($current->isRetired()) {
+                throw DeviceRuleViolationException::deviceRetired($current->identifier);
+            }
+            if ($current->assignedToId === $userId) {
+                return [$id, null];
+            }
+            if ($current->assignedToId !== null) {
+                throw DeviceRuleViolationException::because(sprintf(
+                    '%s ist schon %s zugeordnet. Eine andere Zuordnung setzt der Admin.',
+                    $current->identifier->value,
+                    (string) $current->assignedToName,
+                ));
+            }
+            if ($current->status !== DeviceStatus::Ready) {
+                throw DeviceRuleViolationException::because(sprintf(
+                    'Zuordnen lässt sich nur einsatzbereite Ausrüstung; %s ist „%s“.',
+                    $current->identifier->value,
+                    $current->status->label(),
+                ));
+            }
+            $this->requirePersonal($tenant, $current->deviceTypeId, $current->deviceTypeName);
+            $this->requireRelease($tenant, $userId, $current);
+
+            $previous = $this->lockAssigned($tenant, $userId, $current->deviceTypeId, $id);
+            if ($previous !== null) {
+                $target = new LocationRepository($this->pdo, $this->visibility)->collectionPointForUsed($tenant) ?? $previous->locationId;
+                if ($target !== $previous->locationId) {
+                    $this->lockActiveLocation($tenant, $target, true);
+                }
+                $this->applyState($tenant, $userId, $previous, $target, DeviceStatus::Used, [], sprintf('Ersetzt durch %s (Mir zuordnen).', $current->identifier->value));
+            }
+
+            $this->pdo->prepare('UPDATE fe_devices SET assigned_to = ?, version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
+                ->execute([$userId, $id, $tenant->id]);
+            new DeviceEventWriter($this->pdo, recorder: $this->recorder, channel: $this->channel)
+                ->fieldChanged($tenant, $id, $userId, DeviceField::AssignedTo, null, $this->userName($tenant, $userId), $comment);
+
+            return [$id, $previous?->id];
+        });
+
+        $device = $this->find($tenant, $deviceId) ?? throw DeviceNotFoundException::forId($deviceId);
+
+        return [$device, $previousId === null ? null : $this->find($tenant, $previousId)];
+    }
+
+    /**
+     * Neues Konto der Zuordnung für updateFields() (Admin): aktives, nicht gesperrtes Konto der Stadt; der Typ muss
+     * persönlich zuordenbar und die Ausrüstung weder benutzt noch defekt sein. Ohne Freigabe-Prüfung (der Admin
+     * entscheidet).
+     *
+     * @return array{?string, ?int} [Name für die Historie, Spaltenwert]
+     *
+     * @throws InvalidDeviceValueException  Konto unbekannt, fremd oder nicht aktiv
+     * @throws DeviceRuleViolationException Typ nicht zuordenbar, Ausrüstung benutzt oder defekt
+     */
+    private function newAssignee(Tenant $tenant, Device $current, int $typeId, ?int $userId): array
+    {
+        if ($userId === null) {
+            return [null, null];
+        }
+        if ($userId === $current->assignedToId && $typeId === $current->deviceTypeId) {
+            return [$current->assignedToName, $userId];
+        }
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(NULLIF(display_name, ''), name) AS name FROM fe_users"
+            . " WHERE id = ? AND tenant_id = ? AND status = 'active' AND locked_at IS NULL LOCK IN SHARE MODE",
+        );
+        $stmt->execute([$userId, $tenant->id]);
+        $name = $stmt->fetchColumn();
+        if ($name === false) {
+            throw new InvalidDeviceValueException('Das Konto wurde nicht gefunden oder ist nicht aktiv.');
+        }
+        if (in_array($current->status, [DeviceStatus::Used, DeviceStatus::Defective], true)) {
+            throw DeviceRuleViolationException::because(sprintf(
+                'Benutzte oder defekte Ausrüstung lässt sich nicht zuordnen; %s ist „%s“.',
+                $current->identifier->value,
+                $current->status->label(),
+            ));
+        }
+        [$typeName] = $this->lockDeviceType($tenant, $typeId);
+        $this->requirePersonal($tenant, $typeId, $typeName);
+
+        return [(string) $name, $userId];
+    }
+
+    /**
+     * @throws DeviceRuleViolationException der Typ ist nicht persönlich zuordenbar
+     */
+    private function requirePersonal(Tenant $tenant, int $typeId, string $typeName): void
+    {
+        $stmt = $this->pdo->prepare('SELECT personal FROM fe_device_types WHERE id = ? AND tenant_id = ?');
+        $stmt->execute([$typeId, $tenant->id]);
+        if ((int) $stmt->fetchColumn() !== 1) {
+            throw DeviceRuleViolationException::because(sprintf('Ausrüstung des Typs „%s“ lässt sich nicht persönlich zuordnen.', $typeName));
+        }
+    }
+
+    /**
+     * Spezifikation „nur mit Freigabe“: das Konto braucht die Freigabe (fe_user_spec_releases).
+     *
+     * @throws DeviceRuleViolationException ohne Freigabe
+     */
+    private function requireRelease(Tenant $tenant, int $userId, Device $device): void
+    {
+        if ($device->specId === null) {
+            return;
+        }
+        $stmt = $this->pdo->prepare(
+            'SELECT s.requires_release, r.user_id FROM fe_device_type_specs s'
+            . ' LEFT JOIN fe_user_spec_releases r ON r.spec_id = s.id AND r.tenant_id = s.tenant_id AND r.user_id = ?'
+            . ' WHERE s.id = ? AND s.tenant_id = ?',
+        );
+        $stmt->execute([$userId, $device->specId, $tenant->id]);
+        $row = $stmt->fetch();
+        if (is_array($row) && (int) $row['requires_release'] === 1 && $row['user_id'] === null) {
+            throw DeviceRuleViolationException::because(sprintf(
+                'Für „%s“ fehlt Ihnen die Freigabe. Die Freigabe erteilt der Admin.',
+                (string) $device->specName,
+            ));
+        }
+    }
+
+    /**
+     * Sperrt die Ausrüstung dieses Typs, die dem Konto zugeordnet ist (außer $exceptId), und liest sie (ohne Datenfilter
+     * gesperrt; gelesen wie immer mit Filter, außerhalb → null, dann bleibt sie wie sie ist).
+     */
+    private function lockAssigned(Tenant $tenant, int $userId, int $typeId, int $exceptId): ?Device
+    {
+        $stmt = $this->pdo->prepare('SELECT id FROM fe_devices WHERE tenant_id = ? AND assigned_to = ? AND device_type_id = ? AND id <> ? FOR UPDATE');
+        $stmt->execute([$tenant->id, $userId, $typeId, $exceptId]);
+        $other = $stmt->fetchColumn();
+        if ($other === false) {
+            return null;
+        }
+        $device = $this->find($tenant, (int) $other);
+        if ($device === null) {
+            // Außerhalb des Datenfilters: die Zuordnung endet trotzdem (je Konto und Typ höchstens eine).
+            $this->pdo->prepare('UPDATE fe_devices SET assigned_to = NULL, version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
+                ->execute([(int) $other, $tenant->id]);
+
+            return null;
+        }
+        $this->recorder?->before($device);
+
+        return $device;
+    }
+
+    /**
+     * Beendet die Zuordnung ohne Änderung von Standort und Status (Version + 1, Ereignis field_changed).
+     */
+    private function endAssignment(Tenant $tenant, int $userId, Device $device, ?string $comment): void
+    {
+        $this->pdo->prepare('UPDATE fe_devices SET assigned_to = NULL, version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
+            ->execute([$device->id, $tenant->id]);
+        new DeviceEventWriter($this->pdo, recorder: $this->recorder, channel: $this->channel)
+            ->fieldChanged($tenant, $device->id, $userId, DeviceField::AssignedTo, $device->assignedToName, null, $comment);
+    }
+
+    private function userName(Tenant $tenant, int $userId): string
+    {
+        $stmt = $this->pdo->prepare("SELECT COALESCE(NULLIF(display_name, ''), name) FROM fe_users WHERE id = ? AND tenant_id = ?");
+        $stmt->execute([$userId, $tenant->id]);
+
+        return (string) $stmt->fetchColumn();
+    }
+
     public const string WORKSHOP_READY_MESSAGE = 'In die Werkstatt kommt Ausrüstung nur „in Wartung“ oder „defekt“. Ist sie fertig, melden Sie das unter „Wartung“ mit „Fertig gewartet“.';
 
     /**
@@ -913,21 +1172,38 @@ final readonly class DeviceRepository
      * aus einem Standort außerhalb dieser Werkstatt; 01.12.2026). Innerhalb der Werkstatt bleibt „Fertig gewartet“
      * (einsatzbereit, Standort bleibt) erlaubt.
      */
-    private function intoWorkshop(Tenant $tenant, int $fromId, int $toId): bool
+    public const string COLLECTION_READY_MESSAGE = 'In die Sammelstelle kommt Ausrüstung nur „benutzt“, „defekt“ oder „in Wartung“, nicht „einsatzbereit“.';
+
+    /**
+     * Die Buchung bringt die Ausrüstung IN eine Werkstatt oder Sammelstelle (Standort der Ebene 1 mit der Aufgabe
+     * `workshop` bzw. `collection` oder eines seiner Fächer, aus einem Standort außerhalb dieses Standorts; Werkstatt
+     * 01.12.2026, Sammelstelle 04.12.2026, Anmerkungen Phil). Innerhalb bleibt alles erlaubt (z. B. „Fertig gewartet“).
+     *
+     * @return array{task: 'workshop'|'collection', accepts: ?string}|null
+     */
+    private function intoTask(Tenant $tenant, int $fromId, int $toId): ?array
     {
         $stmt = $this->pdo->prepare(
-            "SELECT l.id, COALESCE(IF(l.task = 'workshop', l.id, NULL), IF(p.task = 'workshop', p.id, NULL)) AS workshop"
+            "SELECT l.id, IF(l.task IN ('workshop', 'collection'), l.id, IF(p.task IN ('workshop', 'collection'), p.id, NULL)) AS target,"
+            . " IF(l.task IN ('workshop', 'collection'), l.task, p.task) AS task,"
+            . " IF(l.task IN ('workshop', 'collection'), l.collection_accepts, p.collection_accepts) AS accepts"
             . ' FROM fe_locations l LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = l.tenant_id'
             . ' WHERE l.tenant_id = ? AND l.id IN (?, ?)',
         );
         $stmt->execute([$tenant->id, $fromId, $toId]);
-        $workshops = [];
+        $rows = [];
         foreach ($stmt->fetchAll() as $row) {
-            $workshops[(int) $row['id']] = $row['workshop'] === null ? null : (int) $row['workshop'];
+            $rows[(int) $row['id']] = $row;
         }
-        $target = $workshops[$toId] ?? null;
+        $to = $rows[$toId] ?? null;
+        if ($to === null || $to['target'] === null) {
+            return null;
+        }
+        if (($rows[$fromId]['target'] ?? null) !== null && (int) $rows[$fromId]['target'] === (int) $to['target']) {
+            return null;
+        }
 
-        return $target !== null && ($workshops[$fromId] ?? null) !== $target;
+        return ['task' => $to['task'] === 'workshop' ? 'workshop' : 'collection', 'accepts' => $to['accepts'] === null ? null : (string) $to['accepts']];
     }
 
     /**
@@ -959,6 +1235,11 @@ final readonly class DeviceRepository
             && new LoanRepository($this->pdo)->isBorrowerTarget($tenant, $locationId);
         if ($autoLend) {
             $action = EventAction::Lent;
+        }
+        // Ende der Zuordnung (Maskenverwaltung, M3): benutzt, defekt, ausgesondert oder verliehen.
+        if ($current->assignedToId !== null && $userId !== null && !isset($fields[DeviceField::AssignedTo->value])
+            && (in_array($status, [DeviceStatus::Used, DeviceStatus::Defective, DeviceStatus::Retired], true) || $action === EventAction::Lent)) {
+            $fields[DeviceField::AssignedTo->value] = [$current->assignedToName, null, null];
         }
         $set = implode('', array_map(static fn (string $f): string => ', ' . self::COLUMNS[$f] . ' = ?', array_keys($fields)));
         // state_version vor version: richtig, ob MariaDB die Zuweisungen nacheinander oder gleichzeitig
@@ -1044,6 +1325,49 @@ final readonly class DeviceRepository
         }
 
         return [$this->lockActiveDeviceType($tenant, $typeId), $typeId];
+    }
+
+    /**
+     * Neue Spezifikation für updateFields(): null = keine; unverändert (gleicher Typ) ohne Zugriff, sonst geprüft.
+     *
+     * @return array{?string, ?int} [Name für die Historie, Spaltenwert]
+     */
+    private function newSpec(Tenant $tenant, Device $current, int $typeId, ?int $specId): array
+    {
+        if ($specId === null) {
+            return [null, null];
+        }
+        if ($specId === $current->specId && $typeId === $current->deviceTypeId) {
+            return [$current->specName, $specId];
+        }
+
+        return [$this->lockSpec($tenant, $typeId, $specId, $current->specId), $specId];
+    }
+
+    /**
+     * Liest die Spezifikation mit LOCK IN SHARE MODE: Sie muss zum Typ gehören und aktiv sein (eine deaktivierte
+     * nur, wenn die Ausrüstung sie schon hat, $keep).
+     *
+     * @return string Name der Spezifikation
+     *
+     * @throws InvalidDeviceValueException  unbekannt, fremd oder von einem anderen Typ
+     * @throws DeviceRuleViolationException deaktiviert
+     */
+    private function lockSpec(Tenant $tenant, int $typeId, int $specId, ?int $keep): string
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT name, active FROM fe_device_type_specs WHERE id = ? AND tenant_id = ? AND device_type_id = ? LOCK IN SHARE MODE',
+        );
+        $stmt->execute([$specId, $tenant->id, $typeId]);
+        $spec = $stmt->fetch();
+        if (!is_array($spec)) {
+            throw new InvalidDeviceValueException('Diese Spezifikation gibt es beim Ausrüstungstyp der Ausrüstung nicht.');
+        }
+        if ((int) $spec['active'] !== 1 && $specId !== $keep) {
+            throw DeviceRuleViolationException::specInactive((string) $spec['name']);
+        }
+
+        return (string) $spec['name'];
     }
 
     /**
@@ -1151,12 +1475,16 @@ final readonly class DeviceRepository
         if ($filter->search !== null) {
             // scan_code ist binär; die Suche bleibt wie bei den anderen Feldern ohne Groß- und Kleinschreibung.
             $where .= ' AND (d.identifier LIKE ? OR d.scan_code COLLATE utf8mb4_unicode_ci LIKE ? OR d.serial_number LIKE ?'
-                . ' OR d.manufacturer LIKE ? OR d.model LIKE ?)';
-            array_push($params, ...array_fill(0, 5, '%' . addcslashes($filter->search, '\\%_') . '%'));
+                . ' OR d.manufacturer LIKE ? OR d.model LIKE ? OR s.name LIKE ?)';
+            array_push($params, ...array_fill(0, 6, '%' . addcslashes($filter->search, '\\%_') . '%'));
         }
         if ($filter->scanCode !== null) {
             $where .= ' AND d.scan_code = ?';
             $params[] = $filter->scanCode->value;
+        }
+        if ($filter->specId !== null) {
+            $where .= ' AND d.spec_id = ?';
+            $params[] = $filter->specId;
         }
 
         return [$where, $params];
@@ -1234,6 +1562,11 @@ final readonly class DeviceRepository
             self::utc((string) $row['state_changed_at']),
             (int) $row['state_version'],
             (int) $row['type_single_use'] === 1,
+            $row['spec_id'] === null ? null : (int) $row['spec_id'],
+            $row['spec_name'] === null ? null : (string) $row['spec_name'],
+            $row['assigned_to'] === null ? null : (int) $row['assigned_to'],
+            $row['assigned_name'] === null ? null : (string) $row['assigned_name'],
+            (int) $row['type_personal'] === 1,
         );
     }
 

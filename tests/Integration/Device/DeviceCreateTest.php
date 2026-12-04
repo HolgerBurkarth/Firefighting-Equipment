@@ -47,12 +47,12 @@ final class DeviceCreateTest extends DeviceApiTestCase
         self::assertSame(201, $response->statusCode(), $response->body());
         $device = self::json($response)['device'];
         self::assertSame(
-            ['id', 'identifier', 'scan_code', 'device_type', 'location', 'status', 'status_label', 'next_inspection_due', 'version',
+            ['id', 'identifier', 'scan_code', 'device_type', 'spec', 'assigned_to', 'location', 'status', 'status_label', 'next_inspection_due', 'version',
                 'serial_number', 'manufacturer', 'model', 'state_changed_at', 'procured_on', 'note', 'created_at', 'updated_at'],
             array_keys($device),
         );
         self::assertSame('MA 01', $device['identifier']);
-        self::assertSame(['id' => $this->typeId, 'name' => 'Atemschutzmaske', 'single_use' => false], $device['device_type']);
+        self::assertSame(['id' => $this->typeId, 'name' => 'Atemschutzmaske', 'single_use' => false, 'personal' => false], $device['device_type']);
         self::assertSame(['id' => $this->g1, 'name' => 'G1', 'path' => 'HLF 20 / G1'], $device['location']);
         self::assertSame(['maintenance', 'in Wartung', '2027-03-01', 1], [
             $device['status'], $device['status_label'], $device['next_inspection_due'], $device['version'],

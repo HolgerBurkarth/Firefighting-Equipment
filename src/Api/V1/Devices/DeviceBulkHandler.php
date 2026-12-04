@@ -15,6 +15,7 @@ use FirefightingEquipment\Device\DeviceDate;
 use FirefightingEquipment\Device\DeviceEventRecorder;
 use FirefightingEquipment\Device\DeviceException;
 use FirefightingEquipment\Device\DeviceRepository;
+use FirefightingEquipment\Device\NoMaintenanceGuard;
 use FirefightingEquipment\Device\SingleUseGuard;
 use FirefightingEquipment\Device\DeviceStateChange;
 use FirefightingEquipment\Device\Notice\DeviceNoticeRepository;
@@ -79,6 +80,7 @@ final readonly class DeviceBulkHandler implements RequestHandler
                     $device = $devices->setInspectionDue($tenant, $user->id, $id, $entry['version'], $entry['due'], $comment);
                     [$outcome, $replayed] = [$recorder->ids() === [] ? BookingOutcome::Unchanged : BookingOutcome::Applied, false];
                 } else {
+                    NoMaintenanceGuard::check($context->permissions(), $entry['change']?->status);
                     SingleUseGuard::check($context->permissions(), $devices, $tenant, $id);
                     [$device, $outcome, $replayed] = $this->book($booker, $user->id, $entry, $comment);
                 }

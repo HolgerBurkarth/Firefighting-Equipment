@@ -205,9 +205,24 @@ export function takeBookingNotice(
  * bucht, kann sie dort nicht „einsatzbereit“ melden – das tut „Fertig gewartet“ auf der Seite „Wartung“.
  */
 export function workshopLocationIds(locations: readonly Location[]): ReadonlySet<number> {
+    return taskLocationIds(locations, 'workshop');
+}
+
+/**
+ * IDs der Sammelstellen (Aufgabe `collection`) samt ihrer Fächer (Maskenverwaltung, M2, 04.12.2026): In die
+ * Sammelstelle kommt Ausrüstung nie „einsatzbereit“ (wie in die Werkstatt).
+ */
+export function collectionLocationIds(locations: readonly Location[]): ReadonlySet<number> {
+    return taskLocationIds(locations, 'collection');
+}
+
+function taskLocationIds(
+    locations: readonly Location[],
+    task: 'workshop' | 'collection',
+): ReadonlySet<number> {
     const ids = new Set<number>();
     for (const location of locations) {
-        if (location.task === 'workshop') {
+        if (location.task === task) {
             ids.add(location.id);
             for (const child of location.children) {
                 ids.add(child.id);
@@ -216,6 +231,10 @@ export function workshopLocationIds(locations: readonly Location[]): ReadonlySet
     }
     return ids;
 }
+
+/** Hinweis an „einsatzbereit“, wenn die Buchung in die Sammelstelle führt (= COLLECTION_READY_MESSAGE in PHP). */
+export const COLLECTION_READY_HINT =
+    'In die Sammelstelle kommt Ausrüstung nur „benutzt“, „defekt“ oder „in Wartung“, nicht „einsatzbereit“.';
 
 /** Hinweis an „einsatzbereit“, wenn die Buchung in die Werkstatt führt. */
 export const WORKSHOP_READY_HINT =

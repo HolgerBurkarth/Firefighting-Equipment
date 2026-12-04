@@ -300,6 +300,46 @@ test.describe('In die Werkstatt (01.12.2026)', () => {
     });
 });
 
+test.describe('In die Sammelstelle (Maskenverwaltung, M2)', () => {
+    test.use({
+        api: {
+            ...COMMON,
+            'GET api/v1/locations': {
+                status: 200,
+                body: {
+                    locations: [
+                        locationJson(10, 'HLF 20', [{ id: 11, name: 'G1', count: 6 }]),
+                        {
+                            ...locationJson(50, 'Kleiderkammer', [], 'room', 1),
+                            task: 'collection',
+                        },
+                    ],
+                },
+            },
+            'POST api/v1/devices/1/state': (r) => applied(r),
+        },
+    });
+
+    test('„einsatzbereit“ gesperrt mit Hinweis, „in Wartung“ vorgewählt', async ({
+        page,
+        apiRequests,
+    }) => {
+        await openFromSearch(page);
+        await page.getByRole('button', { name: 'Anderen Standort suchen …' }).click();
+        await page.getByRole('searchbox', { name: 'Standort suchen' }).fill('kleider');
+        await page.getByTestId('picker-entry').filter({ hasText: 'Kleiderkammer' }).click();
+
+        await expect(statusButton(page, 'einsatzbereit')).toBeDisabled();
+        await expect(statusButton(page, 'in Wartung')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('workshop-hint')).toContainText('In die Sammelstelle');
+        await page.getByRole('button', { name: 'Speichern' }).click();
+        await expect(page).toHaveURL(/\/firefighting\/test\/suchen$/);
+        expect(stateRequests(apiRequests)).toEqual([
+            expect.objectContaining({ location_id: 50, status: 'maintenance' }),
+        ]);
+    });
+});
+
 test.describe('Schon defekt', () => {
     test.use({
         api: {

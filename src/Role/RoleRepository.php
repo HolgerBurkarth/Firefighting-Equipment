@@ -22,7 +22,7 @@ final readonly class RoleRepository
 {
     private const int ER_DUP_ENTRY = 1062;
     private const int ER_ROW_IS_REFERENCED = 1451;
-    private const string COLUMNS = 'id, tenant_id, system_key, name, description, restrict_single_use,'
+    private const string COLUMNS = 'id, tenant_id, system_key, name, description, restrict_single_use, restrict_no_maintenance,'
         . ' filter_locations, filter_device_types, version, created_at, updated_at';
 
     public function __construct(private \PDO $pdo)
@@ -159,7 +159,7 @@ final readonly class RoleRepository
             try {
                 $this->pdo->prepare(
                     'INSERT INTO fe_roles (tenant_id, name, description, filter_locations, filter_device_types, restrict_single_use,'
-                    . ' created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)',
+                    . ' restrict_no_maintenance, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)',
                 )->execute([
                     $tenant->id,
                     $draft->name,
@@ -167,6 +167,7 @@ final readonly class RoleRepository
                     (int) ($draft->locationIds !== null),
                     (int) ($draft->deviceTypeIds !== null),
                     (int) $draft->restrictSingleUse,
+                    (int) $draft->restrictNoMaintenance,
                     $updatedBy,
                 ]);
             } catch (\PDOException $e) {
@@ -211,13 +212,14 @@ final readonly class RoleRepository
             try {
                 $this->pdo->prepare(
                     'UPDATE fe_roles SET name = ?, description = ?, filter_locations = ?, filter_device_types = ?, restrict_single_use = ?,'
-                    . ' version = version + 1, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ? AND tenant_id = ?',
+                    . ' restrict_no_maintenance = ?, version = version + 1, updated_at = UTC_TIMESTAMP(), updated_by = ? WHERE id = ? AND tenant_id = ?',
                 )->execute([
                     $draft->name,
                     $draft->description,
                     (int) ($draft->locationIds !== null),
                     (int) ($draft->deviceTypeIds !== null),
                     (int) $draft->restrictSingleUse,
+                    (int) $draft->restrictNoMaintenance,
                     $updatedBy,
                     $id,
                     $tenant->id,
@@ -451,6 +453,7 @@ final readonly class RoleRepository
                     (int) $row['version'],
                     self::utc((string) $row['created_at']),
                     self::utc((string) $row['updated_at']),
+                    (int) $row['restrict_no_maintenance'] === 1,
                 );
             },
             $rows,

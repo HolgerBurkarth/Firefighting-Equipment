@@ -23,8 +23,10 @@ use FirefightingEquipment\Api\V1\Auth\PasswordResetRequestHandler;
 use FirefightingEquipment\Api\V1\Auth\RegisterHandler;
 use FirefightingEquipment\Api\V1\Auth\SessionDeleteHandler;
 use FirefightingEquipment\Api\V1\Auth\SessionListHandler;
+use FirefightingEquipment\Api\V1\Devices\AssignmentListHandler;
 use FirefightingEquipment\Api\V1\Devices\DeviceAction;
 use FirefightingEquipment\Api\V1\Devices\DeviceActionHandler;
+use FirefightingEquipment\Api\V1\Devices\DeviceAssignSelfHandler;
 use FirefightingEquipment\Api\V1\Devices\DeviceBulkAction;
 use FirefightingEquipment\Api\V1\Devices\DeviceBulkHandler;
 use FirefightingEquipment\Api\V1\Devices\DeviceEventListHandler;
@@ -89,6 +91,7 @@ use FirefightingEquipment\Api\V1\Users\UserAction;
 use FirefightingEquipment\Api\V1\Users\UserActionHandler;
 use FirefightingEquipment\Api\V1\Users\UserBulkRoleHandler;
 use FirefightingEquipment\Api\V1\Users\UserListHandler;
+use FirefightingEquipment\Api\V1\Users\UserReleasesHandler;
 use FirefightingEquipment\Mcp\Tool\ToolRegistry;
 use FirefightingEquipment\Offline\OfflineSettings;
 use FirefightingEquipment\Permission\Action;
@@ -170,7 +173,7 @@ final class Routes
         $seeDevices = Requirement::anyOf($read(Area::Search), $read(Area::Devices));
         $deviceFields = Requirement::anyOf($action(Action::DeviceEdit), $action(Action::DeviceCode))
             ->withFieldRule('scan_code', Action::DeviceCode);
-        foreach (['identifier', 'device_type_id', 'serial_number', 'manufacturer', 'model', 'procured_on', 'note'] as $field) {
+        foreach (['identifier', 'device_type_id', 'spec_id', 'serial_number', 'manufacturer', 'model', 'procured_on', 'note', 'assigned_to_id'] as $field) {
             $deviceFields = $deviceFields->withFieldRule($field, Action::DeviceEdit);
         }
         $reinstate = $action(Action::DeviceRetire)
@@ -217,6 +220,7 @@ final class Routes
             ->add('POST', 'api/v1/users/{id}/unlock', $write(Area::Users), new UserActionHandler(UserAction::Unlock))
             ->add('POST', 'api/v1/users/{id}/role', $write(Area::Users), new UserActionHandler(UserAction::ChangeRole))
             ->add('POST', 'api/v1/users/{id}/display-name', $write(Area::Users), new UserActionHandler(UserAction::ChangeDisplayName))
+            ->add('POST', 'api/v1/users/{id}/releases', $write(Area::Users), new UserReleasesHandler())
             // F12: zusätzlich nur die Rolle Admin (geprüft in UserAdministration, 409).
             ->add('POST', 'api/v1/users/{id}/claude-access', $write(Area::Users), new UserActionHandler(UserAction::SetClaudeAccess))
             ->add('POST', 'api/v1/users/{id}/claude-connections/end', $write(Area::Users), new UserActionHandler(UserAction::EndClaudeConnections))
@@ -226,6 +230,9 @@ final class Routes
             ->add('POST', 'api/v1/device-types/{id}/deactivate', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::Deactivate))
             ->add('POST', 'api/v1/device-types/{id}/activate', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::Activate))
             ->add('POST', 'api/v1/device-types/{id}/single-use', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::SetSingleUse))
+            ->add('POST', 'api/v1/device-types/{id}/personal', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::SetPersonal))
+            ->add('POST', 'api/v1/device-types/{id}/specs', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::CreateSpec))
+            ->add('POST', 'api/v1/device-types/{id}/specs/{spec}', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::UpdateSpec))
             ->add('GET', 'api/v1/locations', Requirement::anyOf($read(Area::Locations), $seeDevices), new LocationListHandler())
             ->add('POST', 'api/v1/locations', $write(Area::Locations), new LocationActionHandler(LocationAction::Create))
             ->add('GET', 'api/v1/locations/{id}', Requirement::anyOf($read(Area::Locations), $seeDevices), new LocationActionHandler(LocationAction::Show))
@@ -264,6 +271,8 @@ final class Routes
             ->add('POST', 'api/v1/maintenance/back', $write(Area::Maintenance), new MaintenanceMoveHandler(MaintenanceMove::Back))
             ->add('POST', 'api/v1/devices/swap', $action(Action::DeviceSwap), new DeviceSwapHandler($clock, $offline))
             ->add('POST', 'api/v1/devices/{id}/used', $action(Action::DeviceUsed), new DeviceStateHandler($clock, $offline, used: true))
+            ->add('POST', 'api/v1/devices/{id}/assign-self', $action(Action::DeviceAssignSelf), new DeviceAssignSelfHandler())
+            ->add('GET', 'api/v1/assignments', $read(Area::Devices), new AssignmentListHandler())
             ->add('POST', 'api/v1/devices/{id}/retire', $action(Action::DeviceRetire), new DeviceActionHandler(DeviceAction::Retire))
             ->add('POST', 'api/v1/devices/{id}/reinstate', $reinstate, new DeviceActionHandler(DeviceAction::Reinstate))
             ->add('GET', 'api/v1/devices/{id}/events', $seeDevices, new DeviceEventListHandler())

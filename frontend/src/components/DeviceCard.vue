@@ -27,7 +27,12 @@ withDefaults(
     >
         <span class="device-identifier">{{ device.identifier }}</span>
         <span class="device-text">
-            <span class="device-type">{{ device.deviceType.name }}</span>
+            <span class="device-type"
+                >{{ device.deviceType.name
+                }}<template v-if="device.spec !== undefined">
+                    · {{ device.spec.name }}</template
+                ></span
+            >
             <span class="device-location">{{ device.location.path }}</span>
             <span v-if="changeTime" class="device-time" data-testid="device-change-time">
                 <span class="visually-hidden">Zuletzt geändert: </span>{{ changeTime }}

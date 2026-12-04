@@ -30,6 +30,7 @@ export type PermissionAction =
     | 'device.used'
     | 'device.swap'
     | 'stock.override'
+    | 'device.assign_self'
     | 'device.create'
     | 'device.edit'
     | 'device.retire'
@@ -55,9 +56,12 @@ export const AREA_MAX_LEVELS: Readonly<Record<PermissionArea, PermissionLevel>> 
 };
 
 /** Einschränkungen wie Restriction in PHP (per Test gleich dem Katalog). */
-export type PermissionRestriction = 'single_use_used_only';
+export type PermissionRestriction = 'single_use_used_only' | 'no_maintenance';
 
-export const PERMISSION_RESTRICTIONS: readonly PermissionRestriction[] = ['single_use_used_only'];
+export const PERMISSION_RESTRICTIONS: readonly PermissionRestriction[] = [
+    'single_use_used_only',
+    'no_maintenance',
+];
 
 export const PERMISSION_ACTIONS: readonly PermissionAction[] = [
     'book.move',
@@ -65,6 +69,7 @@ export const PERMISSION_ACTIONS: readonly PermissionAction[] = [
     'device.used',
     'device.swap',
     'stock.override',
+    'device.assign_self',
     'device.create',
     'device.edit',
     'device.retire',
@@ -174,6 +179,14 @@ export function allows(
 
 export function can(permissions: Permissions | null, action: PermissionAction): boolean {
     return permissions?.actions.includes(action) === true;
+}
+
+/**
+ * Darf die Rolle den Status „in Wartung“ wählen (Buchen, Tausch, Sammelaktion)? Nein mit der Einschränkung
+ * `no_maintenance` (Maskenverwaltung, M2); der Server lehnt sonst mit 403 restricted_action ab.
+ */
+export function mayChooseMaintenance(permissions: Permissions | null): boolean {
+    return !restricted(permissions, 'no_maintenance');
 }
 
 /** Gilt die Einschränkung für die Rolle (Phase 2)? */

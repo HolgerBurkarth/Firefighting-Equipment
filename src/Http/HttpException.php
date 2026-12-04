@@ -75,11 +75,12 @@ final class HttpException extends \RuntimeException
     }
 
     /**
-     * Die Rolle darf Einmalgeräte nur als benutzt melden (Einschränkung single_use_used_only).
+     * Eine Einschränkung der Rolle verbietet die Aktion: Einmalgeräte nur als benutzt melden
+     * (single_use_used_only, Standardmeldung) bzw. „in Wartung“ nicht setzen (no_maintenance, eigene Meldung).
      */
-    public static function restrictedAction(): self
+    public static function restrictedAction(string $message = 'Für Einmalgeräte ist nur „Benutzt melden“ erlaubt.'): self
     {
-        return new self('restricted_action', 'Für Einmalgeräte ist nur „Benutzt melden“ erlaubt.', 403);
+        return new self('restricted_action', $message, 403);
     }
 
     public static function originNotAllowed(): self

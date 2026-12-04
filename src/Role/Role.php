@@ -34,6 +34,8 @@ final readonly class Role
         public \DateTimeImmutable $createdAt,
         /** UTC */
         public \DateTimeImmutable $updatedAt,
+        /** Einschränkung „Darf „in Wartung“ nicht setzen“ (Restriction::NoMaintenance) */
+        public bool $restrictNoMaintenance = false,
     ) {
     }
 }

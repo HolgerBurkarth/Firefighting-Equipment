@@ -19,7 +19,12 @@ export function searchTokens(query: string): string[] {
 }
 
 function nameText(device: DeviceListItem): string {
-    return [device.identifier, device.deviceType.name, device.location.path]
+    return [
+        device.identifier,
+        device.deviceType.name,
+        device.spec?.name ?? '',
+        device.location.path,
+    ]
         .map(searchKey)
         .join('\n');
 }
@@ -32,6 +37,7 @@ function allText(device: DeviceListItem): string {
         device.manufacturer,
         device.model,
         device.deviceType.name,
+        device.spec?.name ?? null,
         device.location.path,
     ]
         .filter((value): value is string => value !== null)
@@ -116,7 +122,11 @@ function tierOf(
     if (identifier.startsWith(compact) || parts.some((part) => part.startsWith(compact))) {
         return 3;
     }
-    const nameWords = [...wordsOf(device.deviceType.name), ...wordsOf(device.location.path)];
+    const nameWords = [
+        ...wordsOf(device.deviceType.name),
+        ...wordsOf(device.spec?.name ?? ''),
+        ...wordsOf(device.location.path),
+    ];
     const words = [...parts, ...nameWords];
     const atWordStart = (token: string): boolean =>
         DIGITS.test(token)

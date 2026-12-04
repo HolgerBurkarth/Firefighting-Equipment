@@ -10,8 +10,20 @@ export interface DeviceSummary {
     readonly id: number;
     readonly identifier: string;
     readonly scanCode: string | null;
-    /** `singleUse`: Einmalgerät (Phase 2, P2.3); fehlt = kein Einmalgerät. */
-    readonly deviceType: { readonly id: number; readonly name: string; readonly singleUse?: true };
+    /**
+     * `singleUse`: Einmalgerät (Phase 2, P2.3); fehlt = kein Einmalgerät. `personal`: persönlich
+     * zuordenbar (Maskenverwaltung, M3); fehlt = nein.
+     */
+    readonly deviceType: {
+        readonly id: number;
+        readonly name: string;
+        readonly singleUse?: true;
+        readonly personal?: true;
+    };
+    /** Spezifikation (Maskenverwaltung); fehlt = keine. */
+    readonly spec?: { readonly id: number; readonly name: string };
+    /** Zugeordnet an (Maskenverwaltung, M3); fehlt = niemandem. */
+    readonly assignedTo?: { readonly id: number; readonly name: string };
     /** `path` wie im Backend: „HLF 20 / G1“ bzw. der Name bei Ebene 1. */
     readonly location: { readonly id: number; readonly name: string; readonly path: string };
     readonly status: DeviceStatus;
@@ -77,7 +89,15 @@ export function parseDeviceSummary(json: unknown): DeviceSummary | null {
     const statusLabel = json['status_label'];
     const scanCode = nullableString(json['scan_code']);
     const due = nullableString(json['next_inspection_due']);
+    const spec: unknown = json['spec'] ?? null;
+    const assigned: unknown = json['assigned_to'] ?? null;
     if (
+        (spec !== null &&
+            (!isRecord(spec) || !isId(spec['id']) || typeof spec['name'] !== 'string')) ||
+        (assigned !== null &&
+            (!isRecord(assigned) ||
+                !isId(assigned['id']) ||
+                typeof assigned['name'] !== 'string')) ||
         !isId(id) ||
         typeof identifier !== 'string' ||
         !isId(type['id']) ||
@@ -101,7 +121,18 @@ export function parseDeviceSummary(json: unknown): DeviceSummary | null {
             id: type['id'],
             name: type['name'],
             ...(type['single_use'] === true && { singleUse: true as const }),
+            ...(type['personal'] === true && { personal: true as const }),
         },
+        ...(isRecord(spec) &&
+            isId(spec['id']) &&
+            typeof spec['name'] === 'string' && {
+                spec: { id: spec['id'], name: spec['name'] },
+            }),
+        ...(isRecord(assigned) &&
+            isId(assigned['id']) &&
+            typeof assigned['name'] === 'string' && {
+                assignedTo: { id: assigned['id'], name: assigned['name'] },
+            }),
         location: { id: location['id'], name: location['name'], path: location['path'] },
         status,
         statusLabel,
@@ -165,6 +196,8 @@ export interface DeviceListParams {
     /** Ohne `status`: auch ausgesonderte (`include_retired=1`). */
     readonly includeRetired?: boolean;
     readonly deviceTypeId?: number;
+    /** Spezifikation (`spec_id`). */
+    readonly specId?: number;
     /** Standort, mit `includeSublocations` auch seine Fächer. */
     readonly locationId?: number;
     readonly includeSublocations?: boolean;
@@ -195,6 +228,9 @@ export function deviceListSearchParams(params: DeviceListParams): URLSearchParam
     }
     if (params.deviceTypeId !== undefined) {
         search.set('device_type_id', String(params.deviceTypeId));
+    }
+    if (params.specId !== undefined) {
+        search.set('spec_id', String(params.specId));
     }
     if (params.locationId !== undefined) {
         search.set('location_id', String(params.locationId));
@@ -528,12 +564,16 @@ export interface DeviceFieldChanges {
     readonly identifier?: string;
     readonly scanCode?: string | null;
     readonly deviceTypeId?: number;
+    /** Spezifikation des (neuen) Typs; null = keine. Ein Typwechsel ohne Angabe leert sie. */
+    readonly specId?: number | null;
     readonly serialNumber?: string | null;
     readonly manufacturer?: string | null;
     readonly model?: string | null;
     /** JJJJ-MM-TT oder null. */
     readonly procuredOn?: string | null;
     readonly note?: string | null;
+    /** Konto der Zuordnung (Maskenverwaltung, M3); null = Zuordnung beenden. */
+    readonly assignedToId?: number | null;
 }
 
 /** Feldnamen im Body wie DeviceFields in PHP. */
@@ -541,11 +581,13 @@ const FIELD_NAMES: Readonly<Record<keyof DeviceFieldChanges, string>> = {
     identifier: 'identifier',
     scanCode: 'scan_code',
     deviceTypeId: 'device_type_id',
+    specId: 'spec_id',
     serialNumber: 'serial_number',
     manufacturer: 'manufacturer',
     model: 'model',
     procuredOn: 'procured_on',
     note: 'note',
+    assignedToId: 'assigned_to_id',
 };
 
 export function fieldChangesBody(changes: DeviceFieldChanges): Record<string, unknown> {
@@ -595,6 +637,7 @@ export interface NewDeviceRequest {
     readonly locationId: number;
     readonly status: BookableStatus;
     readonly scanCode?: string;
+    readonly specId?: number;
     readonly serialNumber?: string;
     readonly manufacturer?: string;
     readonly model?: string;
@@ -618,6 +661,7 @@ export function postDevice(
                 identifier: request.identifier,
                 deviceTypeId: request.deviceTypeId,
                 ...(request.scanCode !== undefined && { scanCode: request.scanCode }),
+                ...(request.specId !== undefined && { specId: request.specId }),
                 ...(request.serialNumber !== undefined && { serialNumber: request.serialNumber }),
                 ...(request.manufacturer !== undefined && { manufacturer: request.manufacturer }),
                 ...(request.model !== undefined && { model: request.model }),
@@ -692,6 +736,38 @@ export function postReinstate(
                 ...(request.deviceTypeId !== undefined && { deviceTypeId: request.deviceTypeId }),
             }),
         },
+        ...(fetchFn && { fetchFn }),
+    });
+}
+
+/** Antwort von POST devices/{id}/assign-self: die zugeordnete und die ersetzte Ausrüstung. */
+export interface AssignSelfResponse {
+    readonly device: DeviceDetail;
+    /** Bisherige Ausrüstung desselben Typs, jetzt „benutzt“; null = keine. */
+    readonly previous: DeviceDetail | null;
+}
+
+export function parseAssignSelfResponse(json: unknown): AssignSelfResponse | null {
+    if (!isRecord(json)) {
+        return null;
+    }
+    const device = parseDeviceDetail(json['device']);
+    const previous = json['previous'] === null ? null : parseDeviceDetail(json['previous']);
+    if (device === null || (json['previous'] !== null && previous === null)) {
+        return null;
+    }
+    return { device, previous };
+}
+
+/** POST devices/{id}/assign-self (Aktion device.assign_self): „Mir zuordnen“ (Maskenverwaltung, M3). */
+export function postAssignSelf(
+    id: number,
+    request: DeviceActionBase,
+    fetchFn?: typeof fetch,
+): Promise<ApiResult<AssignSelfResponse>> {
+    return apiRequest(`devices/${String(id)}/assign-self`, parseAssignSelfResponse, {
+        method: 'POST',
+        body: actionBody(request),
         ...(fetchFn && { fetchFn }),
     });
 }

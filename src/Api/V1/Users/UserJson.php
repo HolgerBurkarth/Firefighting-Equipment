@@ -7,6 +7,7 @@ namespace FirefightingEquipment\Api\V1\Users;
 use FirefightingEquipment\Api\V1\Auth\AuthJson;
 use FirefightingEquipment\Claude\ClaudeConnectionRepository;
 use FirefightingEquipment\Claude\ClaudeConnectionSummary;
+use FirefightingEquipment\Device\Assignment\SpecReleaseRepository;
 use FirefightingEquipment\Invitation\InvitationCodeRepository;
 use FirefightingEquipment\Role\RoleRepository;
 use FirefightingEquipment\Tenant\Tenant;
@@ -17,7 +18,8 @@ use FirefightingEquipment\User\User;
  * role ist die Kontoart (superadmin, admin, user), role_id/role_name die Rolle der Stadt (Plan
  * Phase 1, Schritt 1.6; bei Super-Admins null), invitation_code der Code der Registrierung (null ohne).
  * claude_access (off/read/write) und claude_connections {count, last_used_at}: Claude-Zugang und
- * bestehende Verbindungen (docs/PLAN-MCP.md, Schritt M1; ohne Verbindung count 0 und null).
+ * bestehende Verbindungen (docs/PLAN-MCP.md, Schritt M1; ohne Verbindung count 0 und null). releases: IDs der
+ * Spezifikationen „nur mit Freigabe“, für die das Konto freigegeben ist (Maskenverwaltung, M3).
  */
 final class UserJson
 {
@@ -25,10 +27,11 @@ final class UserJson
      * @param array<int, string>      $roleNames        Rollen-ID → Name
      * @param array<int, string|null> $invitationLabels Code-ID → Bezeichnung
      * @param array<int, ClaudeConnectionSummary> $claudeConnections Konto-ID → Verbindungen
+     * @param array<int, list<int>>   $releases         Konto-ID → freigegebene Spezifikationen
      *
      * @return array<string, mixed>
      */
-    public static function user(User $user, array $roleNames = [], array $invitationLabels = [], array $claudeConnections = []): array
+    public static function user(User $user, array $roleNames = [], array $invitationLabels = [], array $claudeConnections = [], array $releases = []): array
     {
         $connections = $claudeConnections[$user->id] ?? null;
 
@@ -57,6 +60,7 @@ final class UserJson
                 'count' => $connections?->count ?? 0,
                 'last_used_at' => $connections === null ? null : AuthJson::time($connections->lastUsedAt),
             ],
+            'releases' => $releases[$user->id] ?? [],
         ];
     }
 
@@ -78,7 +82,8 @@ final class UserJson
         }
 
         $connections = new ClaudeConnectionRepository($pdo)->summariesForTenant($tenant->id);
+        $releases = new SpecReleaseRepository($pdo)->forTenant($tenant);
 
-        return static fn (User $user): array => self::user($user, $roleNames, $labels, $connections);
+        return static fn (User $user): array => self::user($user, $roleNames, $labels, $connections, $releases);
     }
 }

@@ -15,6 +15,7 @@ use FirefightingEquipment\Device\DeviceRepository;
 use FirefightingEquipment\Device\DeviceStateChange;
 use FirefightingEquipment\Device\DeviceStatus;
 use FirefightingEquipment\Device\LocationRepository;
+use FirefightingEquipment\Device\NoMaintenanceGuard;
 use FirefightingEquipment\Device\SingleUseGuard;
 use FirefightingEquipment\Device\Notice\DeviceNoticeRepository;
 use FirefightingEquipment\Http\JsonResponse;
@@ -70,6 +71,7 @@ final readonly class DeviceStateHandler implements RequestHandler
                 $change = new DeviceStateChange(new LocationRepository($pdo, $context->visibility())->collectionPointForUsed($tenant), DeviceStatus::Used, true, stock: DeviceFields::stockMode($context));
             } else {
                 $change = DeviceFields::stateChange($context);
+                NoMaintenanceGuard::check($context->permissions(), $change->status);
                 SingleUseGuard::check($context->permissions(), $devices, $tenant, $deviceId);
             }
             $comment = DeviceFields::comment($context);

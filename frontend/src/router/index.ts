@@ -213,6 +213,13 @@ export function createRoutes(base: AppBase): RouteRecordRaw[] {
             meta: { roles: TENANT_ROLES, rights: PAGE_RIGHTS['device-import'], layout: 'admin' },
         });
         routes.push({
+            // Wem persönliche Ausrüstung zugeordnet ist (Maskenverwaltung, M4).
+            path: '/zuordnungen',
+            name: 'assignments',
+            component: () => import('../pages/AssignmentsPage.vue'),
+            meta: { roles: TENANT_ROLES, rights: PAGE_RIGHTS.assignments, layout: 'admin' },
+        });
+        routes.push({
             path: '/standorte',
             name: 'locations',
             component: () => import('../pages/LocationsPage.vue'),

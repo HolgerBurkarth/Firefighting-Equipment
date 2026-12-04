@@ -27,6 +27,8 @@ export interface DeviceListFilter {
     /** Suchtext wie eingegeben (Server: Kennung, Scan-Code, Seriennummer, Hersteller, Modell). */
     readonly q: string;
     readonly deviceTypeId: number | null;
+    /** Spezifikation des Typs (Maskenverwaltung, M1), z. B. Maskenbrille. */
+    readonly specId: number | null;
     /** Standort mit seinen Fächern. */
     readonly locationId: number | null;
     /** Leer = alle; sonst nur diese. */
@@ -40,6 +42,7 @@ export interface DeviceListFilter {
 export const DEFAULT_DEVICE_FILTER: DeviceListFilter = {
     q: '',
     deviceTypeId: null,
+    specId: null,
     locationId: null,
     statuses: [],
     showRetired: false,
@@ -51,6 +54,7 @@ export const DEFAULT_DEVICE_FILTER: DeviceListFilter = {
 export const DEVICE_LIST_QUERY = {
     q: 'suche',
     deviceTypeId: 'typ',
+    specId: 'spezifikation',
     locationId: 'standort',
     statuses: 'status',
     showRetired: 'ausgesonderte',
@@ -95,6 +99,7 @@ export function filterFromQuery(query: Readonly<Record<string, QueryValue>>): De
     return {
         q: (single(query[DEVICE_LIST_QUERY.q]) ?? '').slice(0, DEVICE_QUERY_MAX_LENGTH),
         deviceTypeId: id(query[DEVICE_LIST_QUERY.deviceTypeId]),
+        specId: id(query[DEVICE_LIST_QUERY.specId]),
         locationId: id(query[DEVICE_LIST_QUERY.locationId]),
         // Doppelte entfernt, in fester Reihenfolge (gleiche Filter = gleiche Adresse).
         statuses: ACTIVE_STATUSES.filter((status) => statuses.includes(status)),
@@ -112,6 +117,9 @@ export function filterToQuery(filter: DeviceListFilter): Record<string, string> 
     }
     if (filter.deviceTypeId !== null) {
         query[DEVICE_LIST_QUERY.deviceTypeId] = String(filter.deviceTypeId);
+    }
+    if (filter.specId !== null) {
+        query[DEVICE_LIST_QUERY.specId] = String(filter.specId);
     }
     if (filter.locationId !== null) {
         query[DEVICE_LIST_QUERY.locationId] = String(filter.locationId);
@@ -141,6 +149,7 @@ export function hasFilters(filter: DeviceListFilter): boolean {
     return (
         filter.q.trim() !== '' ||
         filter.deviceTypeId !== null ||
+        filter.specId !== null ||
         filter.locationId !== null ||
         filter.statuses.length > 0 ||
         filter.showRetired
@@ -163,6 +172,7 @@ export function deviceListParams(filter: DeviceListFilter): DeviceListParams {
         ...(status.length > 0 && { status }),
         ...(status.length === 0 && filter.showRetired && { includeRetired: true }),
         ...(filter.deviceTypeId !== null && { deviceTypeId: filter.deviceTypeId }),
+        ...(filter.specId !== null && { specId: filter.specId }),
         ...(filter.locationId !== null && {
             locationId: filter.locationId,
             includeSublocations: true,

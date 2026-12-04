@@ -26,6 +26,7 @@ import {
     deviceTypeStore,
     endClaudeConnections,
     rejectUser,
+    saveReleases,
     saveUser,
     setClaudeAccess,
     setUserLocked,
@@ -41,6 +42,7 @@ import {
     seesText,
 } from '../data/assignableRoles';
 import { phpTrim } from '../data/masterData';
+import { releaseOptions } from '../data/assignments';
 import {
     bulkRoleText,
     claudeAccessBlocker,
@@ -211,6 +213,8 @@ const touched = ref(false);
 const nameError = ref<string | null>(null);
 const dialogError = ref<ApiError | null>(null);
 const claudeAccess = ref<ClaudeAccess>('off');
+/** Freigaben (Spezifikationen „nur mit Freigabe“, Maskenverwaltung M4), IDs der Spezifikationen. */
+const releases = ref<number[]>([]);
 /** Der Abschnitt „Claude-Zugang“ ist eingeklappt, solange der Zugang aus ist (U7). */
 const claudeOpen = ref(false);
 
@@ -245,13 +249,33 @@ const claudeChanged = computed(
     () => showsClaude.value && claudeAccess.value !== (target.value?.claudeAccess ?? 'off'),
 );
 
+/** Wählbare Freigaben: gesperrte nur, wenn das Konto sie schon hat (dann zum Entfernen). */
+const releaseChoices = computed(() =>
+    releaseOptions(deviceTypeStore.state.types ?? []).filter(
+        (option) => option.active || (target.value?.releases ?? []).includes(option.id),
+    ),
+);
+/** Freigaben nur beim Bearbeiten, mit Ändern der Benutzer und wenn es Spezifikationen mit Freigabe gibt. */
+const showsReleases = computed(
+    () => mode.value === 'edit' && canWrite.value && releaseChoices.value.length > 0,
+);
+const releasesChanged = computed(() => {
+    const before = [...(target.value?.releases ?? [])].sort((a, b) => a - b);
+    const now = [...releases.value].sort((a, b) => a - b);
+    return (
+        showsReleases.value &&
+        (before.length !== now.length || before.some((value, index) => value !== now[index]))
+    );
+});
+
 /** Ungespeicherte Eingaben im Fenster (auch für FormDialog: Klick daneben, Escape). */
 const unsaved = computed(
     () =>
         dialogOpen.value &&
         (displayName.value !== initial.value.displayName ||
             roleChanged.value ||
-            claudeChanged.value),
+            claudeChanged.value ||
+            releasesChanged.value),
 );
 
 const liveProblem = computed(() =>
@@ -278,8 +302,12 @@ function openDialog(user: AdminUser, kind: Mode, event: Event): void {
     dialogError.value = null;
     claudeAccess.value = user.claudeAccess;
     claudeOpen.value = user.claudeAccess !== 'off';
+    releases.value = [...user.releases];
     dialogOpen.value = true;
     void assignableRoleStore.refresh('open');
+    if (kind === 'edit' && canWrite.value) {
+        void deviceTypeStore.refresh('open');
+    }
 }
 
 const dialogTitle = computed(() => {
@@ -342,6 +370,9 @@ async function submit(): Promise<void> {
         if ((result === null || result.ok) && claudeChanged.value) {
             result = await setClaudeAccess(user.id, claudeAccess.value);
         }
+        if ((result === null || result.ok) && releasesChanged.value) {
+            result = await saveReleases(user.id, releases.value);
+        }
     }
     busy.value = false;
     if (result === null) {
@@ -359,6 +390,8 @@ async function submit(): Promise<void> {
         success.value = `${saved.label} hat jetzt die Rolle „${roleNameOf(saved)}“ und muss sich neu anmelden.`;
     } else if (saved.roleId !== user.roleId) {
         success.value = `${saved.label} hat jetzt die Rolle „${roleNameOf(saved)}“; sie gilt beim nächsten Aufruf der App.`;
+    } else if (releasesChanged.value) {
+        success.value = `Freigaben von ${saved.label} gespeichert.`;
     } else if (saved.claudeAccess !== user.claudeAccess) {
         success.value =
             saved.claudeAccess === 'off'
@@ -1066,6 +1099,22 @@ onMounted(() => {
                         : 'Die neue Rolle gilt beim nächsten Aufruf der App. Handys laden dabei ihre Offline-Kopie neu.'
                 }}
             </p>
+        </fieldset>
+        <fieldset v-if="showsReleases" class="roles" data-testid="releases">
+            <legend class="field-label">Freigaben</legend>
+            <p class="field-hint">
+                Ausrüstung mit diesen Spezifikationen darf sich die Person selbst zuordnen („Mir
+                zuordnen“), z. B. nach einer Unterweisung.
+            </p>
+            <label v-for="option in releaseChoices" :key="option.id" class="check">
+                <input
+                    v-model="releases"
+                    type="checkbox"
+                    :value="option.id"
+                    :data-testid="`release-${String(option.id)}`"
+                />
+                {{ option.label }}{{ option.active ? '' : ' (deaktiviert)' }}
+            </label>
         </fieldset>
         <details
             v-if="showsClaude"

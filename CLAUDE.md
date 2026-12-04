@@ -2848,6 +2848,19 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   eines je Stadt (UNIQUE über `default_store_key`), das erste Lager wird es automatisch;
   `collection_accepts` (`used`/`defective`/`both`) genau bei der Sammelstelle. Eine Aufgabe ändert noch
   keine Buchung; Abläufe, die sie nutzen, folgen in P2.3 ff.
+- Spezifikation je Ausrüstungstyp (seit 04.12.2026, Maskenverwaltung M1, Plan `docs/PLAN-MASKEN.md`, Anmerkung Phil):
+  Migrationen 0067 `fe_device_type_specs` (Name je Typ eindeutig, höchstens 50 Zeichen, `DeviceSpecName`; `requires_release` =
+  „nur mit Freigabe“, wirkt ab M3; `active`), 0068 `fe_devices.spec_id` (Fremdschlüssel `(spec_id, tenant_id, device_type_id)`:
+  nur Werte des eigenen Typs), 0069 Felder `spec`/`assigned_to` in `field_changed`. Pflege `POST device-types/{id}/specs` und
+  `…/specs/{spec}` (`device_types` Ändern, `DeviceTypeRepository::createSpec`/`updateSpec`), am Gerät `spec_id` (Feldregel
+  `device.edit`, `DeviceField::Spec`; deaktivierte kein neues Ziel, dürfen bleiben); ein Typwechsel leert sie (eigener Eintrag im
+  Verlauf). JSON `spec {id, name}|null`, Filter `spec_id`, `q` auch im Namen, CSV-Spalte „Spezifikation“ (Import über den Namen im
+  Typ der Zeile). App: `DeviceSpec`/`specs` in `src/api/deviceTypes.ts` (fehlt bei Typen ohne), `spec` an `DeviceSummary` (fehlt
+  ohne), Pflege im Fenster „Bearbeiten“ der Ausrüstungstypen (`src/data/deviceSpecs.ts`, `saveDeviceSpecs`), Auswahl in
+  „Bearbeiten“ und „Neue Ausrüstung“ (nur bei Typen mit Spezifikationen, „keine“ = Wert `none`, Typwechsel leert sie), Filter
+  `spezifikation` der Ausrüstungsliste (nur mit Typ), Anzeige in Liste, Karte, Stammdaten und Suche (Stufen 4–6). Tests
+  `DeviceSpecTest`, `DeviceImportSpecTest`, Unit `deviceSpecs.spec.ts`, Browser `deviceTypes.spec.ts`, `deviceNew.spec.ts`,
+  `devices.spec.ts`.
 - Einmalgeräte und „Benutzt melden“ (seit Phase 2, P2.3, Runde 8b; Migration 0054, die geplante 0055
   entfällt: „Benutzt melden“ bleibt ein `state_changed` mit Status `used`, Holger 09.11.2026):
   `fe_device_types.single_use` (Standard 0; `POST device-types/{id}/single-use {single_use}`, `device_types`
@@ -2864,6 +2877,39 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   `RoleJson`/Katalog/`RoleFields`/`auth/me`): `POST devices/{id}/state` und `devices/bulk/state` lehnen
   Einmalgeräte ab (`SingleUseGuard`, 403 `restricted_action`; in der Sammelaktion je Eintrag als Fehler),
   die Rolle Admin hat nie eine. Tests `DeviceUsedTest`, `RoleApiTest`.
+- Freigaben und Zuordnung Ausrüstung → Person (seit 04.12.2026, Maskenverwaltung M3, Anmerkung Phil; Migrationen 0071
+  `fe_device_types.personal`, 0072 `fe_devices.assigned_to` (UNIQUE je Konto und Typ, nie bei ausgesonderter), 0073
+  `fe_user_spec_releases`): Typ „persönlich zuordenbar“ über `POST device-types/{id}/personal`; Aktion `device.assign_self`
+  („Mir zuordnen“, `POST devices/{id}/assign-self`, `DeviceAssignSelfHandler`, `DeviceRepository::assignSelf`): nur
+  einsatzbereite, nicht zugeordnete Ausrüstung eines persönlichen Typs, bei Spezifikation „nur mit Freigabe“ nur mit
+  Freigabe des Kontos (auch Admin); die bisherige desselben Typs wird „benutzt“ gemeldet (Sammelstelle für Benutztes,
+  Sollbestand ungeprüft). Admin setzt `assigned_to_id` über `POST devices/{id}/fields` (`device.edit`, ohne
+  Freigabe-Prüfung; eine bisherige desselben Typs verliert nur die Zuordnung). Die Zuordnung endet bei benutzt, defekt,
+  Verleih, Aussondern und Typwechsel (`applyState`, `updateFields`, CSV-Import), immer mit `field_changed` Feld
+  `assigned_to`. Freigaben `POST users/{id}/releases {spec_ids}` (`SpecReleaseRepository`, `users` Ändern, `UserJson.releases`);
+  Übersicht `GET assignments` (`AssignmentListHandler`, `devices` Ansehen). JSON `assigned_to {id, name}|null` und
+  `device_type.personal`. Kein Claude-Werkzeug, keine CSV-Spalte. Tests `DeviceAssignmentTest`.
+  App (M4): `assignedTo`, `deviceType.personal` (`src/api/devices.ts`, fehlen = keine), `postAssignSelf`,
+  `setDeviceTypePersonal`, `setUserReleases`, `fetchAssignments` (`src/api/assignments.ts`), Datenschicht `assignToMe`,
+  `setDeviceTypePersonal`, `saveReleases`, `loadAssignments`, Logik `src/data/assignments.ts`. Umbuchen (`DevicePage`): Abschnitt
+  `assignment` bei persönlichen Typen („Ihnen zugeordnet.“, „Zugeordnet an …“, „Niemandem zugeordnet.“), mit
+  `device.assign_self` Knopf „Mir zuordnen …“ (`assign-self`, nur einsatzbereit und frei; die Rückfrage nennt die bisherige, die
+  benutzt gemeldet wird), danach Bestätigung wie beim Speichern. Ausrüstungstypen: Kästchen „persönlich zuordenbar“, Chip
+  „persönlich“. Benutzer „Bearbeiten“: „Freigaben“ (`releases`, nur Spezifikationen mit Freigabe, nur mit `users` Ändern).
+  Gerätedetail „Bearbeiten“: „Zugeordnet an“ (nur persönliche Typen und `users` Ansehen; die Konten lädt erst das Feld), die
+  Stammdaten zeigen es. Seite „Zuordnungen“ (`AssignmentsPage`, `zuordnungen?typ=…&spezifikation=…`, Route `assignments`,
+  `devices` Ansehen, unter „Ausrüstung“; Link `assignments-link` in der Ausrüstungsliste, nur mit persönlichen Typen): je Person,
+  Suche. Tests Browser `assignments.spec.ts`, `users.spec.ts`, `deviceTypes.spec.ts`, Unit `assignments.spec.ts`,
+  `deviceForm.spec.ts`.
+- Einschränkung „Darf „in Wartung“ nicht setzen“ (seit 04.12.2026, Maskenverwaltung, M2, Anmerkung Phil; Migration 0070
+  `fe_roles.restrict_no_maintenance`, CHECK: nie bei Admin): `Restriction::NoMaintenance` (`no_maintenance`, im Katalog,
+  in `RoleJson`/`RoleFields`/`auth/me`; `Restriction::fromFlags`). `NoMaintenanceGuard` lehnt den Status „in Wartung“ ab
+  bei `POST devices/{id}/state` (auch offline), je Eintrag in `devices/bulk/state` und bei `out_status` von
+  `devices/swap` (403 `restricted_action`, `NoMaintenanceGuard::MESSAGE`); was der Server selbst zu „in Wartung“ macht
+  (offline in die Werkstatt) und die Seite „Wartung“ (eigener Bereich) bleiben. App: `mayChooseMaintenance`
+  (`src/api/permissions.ts`) blendet „in Wartung“ in Umbuchen, Tausch und Sammelaktion aus; beim Buchen in Werkstatt
+  oder Sammelstelle wird dann nichts vorgewählt. Tests `NoMaintenanceRestrictionTest`, `RoleApiTest`, Unit
+  `permissions.spec.ts`, Browser `swap.spec.ts`.
 - Wartung (Phase 2, P2.4, Runde 8b; Bereich `maintenance`, Seite „Wartung“): `Area::Maintenance` gibt es nur in
   einer Stadt mit freigeschalteter Aufgabe Sammelstelle oder Werkstatt (`Area::requiredTasks`,
   `Permissions::withEnabledTasks`, geladen in `PermissionRepository`; ohne Aufgaben sieht auch *Admin* den
@@ -2880,7 +2926,7 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   Tests `MaintenanceTest`. Frontend: `MaintenancePage` (`wartung`, Menü „Wartung“ nach „Ausrüstungstypen“,
   `PAGE_RIGHTS.maintenance`), `src/api/maintenance.ts`, `src/data/maintenance.ts` („seit“, Transportliste
   nur zum Kopieren; CSV/Druck und „Wartungsdatum setzen“ siehe `docs/TODO-SPAETER.md` T20), `maintenanceToWorkshop`/
-  `maintenanceBack` in `src/data/index.ts`. Seit 12.11.2026 (U5, U10): Knöpfe „In die Werkstatt bringen …" / „Ins Lager bringen …" (Bestätigung gleich benannt), Rückmeldung „Liste kopiert (N Ausrüstungen)" am Knopf (4 s), Satz zur Reihenfolge, im Fenster „In die Werkstatt" „Transportliste vorher kopieren?" mit Knopf; defekte Ausrüstung in der Werkstatt trägt „defekt – bleibt in der Werkstatt", „Alle auswählen" nimmt sie nie mit, von Hand gewählt warnt die Rückfrage. `ConfirmDialog` hat einen Standard-Slot unter dem Text. Seit 23.11.2026 (G2, G4): Die Knöpfe einer Stufe kleben beim Scrollen; „Transportliste teilen …“ (`shareText` in `src/runtime/share.ts`, nur mit Web Share API); scheitert das Kopieren, steht die Liste als Text zum Markieren da (`fallback-list-<stufe>`). Seit 28.11.2026 (G9): Die Werkstatt zeigt fertige (Status einsatzbereit) zuerst mit Chip „fertig – kann ins Lager“, dann in Arbeit, dann defekte (`orderWorkshop`, `workshopState`, `workshopSummary` „1 fertig · 2 in Wartung · 1 defekt“, „fertig seit …“ bzw. „in Wartung seit …“ in `src/data/maintenance.ts`); je Ausrüstung in Arbeit mit `book.status` der Knopf „Fertig gewartet“ (`markMaintained` in `src/data/index.ts`: nur Status einsatzbereit über `POST devices/{id}/state`, der Standort bleibt), „Nur fertige auswählen (N)“, und die Rückfrage „Ins Lager bringen“ nennt gewählte, die noch nicht als fertig gemeldet sind. Seit 01.12.2026 (Anmerkung Phil): Wer Ausrüstung IN eine Werkstatt bucht (Standort mit Aufgabe `workshop` oder eines seiner Fächer, von außerhalb), kann sie nicht „einsatzbereit“ melden: online 409 `rule_violation` (`DeviceRepository::intoWorkshop`, `WORKSHOP_READY_MESSAGE`, auch in `bulk/state`), offline wird daraus „in Wartung“; „Fertig gewartet“ in der Werkstatt bleibt. App `DevicePage`: „einsatzbereit“ gesperrt mit Hinweis `workshop-hint` (`WORKSHOP_READY_HINT`, `workshopLocationIds` in `src/data/booking.ts`), „in Wartung“ vorgewählt, wenn sie einsatzbereit war (bei Rückwahl wieder frei). Tests `MaintenanceTest`, `booking.spec.ts`. Tests `maintenance.spec.ts` (Browser, Unit).
+  `maintenanceBack` in `src/data/index.ts`. Seit 12.11.2026 (U5, U10): Knöpfe „In die Werkstatt bringen …" / „Ins Lager bringen …" (Bestätigung gleich benannt), Rückmeldung „Liste kopiert (N Ausrüstungen)" am Knopf (4 s), Satz zur Reihenfolge, im Fenster „In die Werkstatt" „Transportliste vorher kopieren?" mit Knopf; defekte Ausrüstung in der Werkstatt trägt „defekt – bleibt in der Werkstatt", „Alle auswählen" nimmt sie nie mit, von Hand gewählt warnt die Rückfrage. `ConfirmDialog` hat einen Standard-Slot unter dem Text. Seit 23.11.2026 (G2, G4): Die Knöpfe einer Stufe kleben beim Scrollen; „Transportliste teilen …“ (`shareText` in `src/runtime/share.ts`, nur mit Web Share API); scheitert das Kopieren, steht die Liste als Text zum Markieren da (`fallback-list-<stufe>`). Seit 28.11.2026 (G9): Die Werkstatt zeigt fertige (Status einsatzbereit) zuerst mit Chip „fertig – kann ins Lager“, dann in Arbeit, dann defekte (`orderWorkshop`, `workshopState`, `workshopSummary` „1 fertig · 2 in Wartung · 1 defekt“, „fertig seit …“ bzw. „in Wartung seit …“ in `src/data/maintenance.ts`); je Ausrüstung in Arbeit mit `book.status` der Knopf „Fertig gewartet“ (`markMaintained` in `src/data/index.ts`: nur Status einsatzbereit über `POST devices/{id}/state`, der Standort bleibt), „Nur fertige auswählen (N)“, und die Rückfrage „Ins Lager bringen“ nennt gewählte, die noch nicht als fertig gemeldet sind. Seit 01.12.2026 (Anmerkung Phil): Wer Ausrüstung IN eine Werkstatt bucht (Standort mit Aufgabe `workshop` oder eines seiner Fächer, von außerhalb), kann sie nicht „einsatzbereit“ melden: online 409 `rule_violation` (`DeviceRepository::intoWorkshop`, `WORKSHOP_READY_MESSAGE`, auch in `bulk/state`), offline wird daraus „in Wartung“; „Fertig gewartet“ in der Werkstatt bleibt. App `DevicePage`: „einsatzbereit“ gesperrt mit Hinweis `workshop-hint` (`WORKSHOP_READY_HINT`, `workshopLocationIds` in `src/data/booking.ts`), „in Wartung“ vorgewählt, wenn sie einsatzbereit war (bei Rückwahl wieder frei). Ebenso seit 04.12.2026 (Maskenverwaltung, M2, Anmerkung Phil) die Sammelstelle (Aufgabe `collection` samt Fächern): online 409 `COLLECTION_READY_MESSAGE` (`DeviceRepository::intoTask`), offline wird „einsatzbereit“ zu „benutzt“ bzw. „defekt“, wenn die Sammelstelle nur Defekte annimmt; App `collectionLocationIds`, `COLLECTION_READY_HINT`, Hinweis im selben Feld `workshop-hint`. Tests `MaintenanceTest`, `booking.spec.ts`. Tests `maintenance.spec.ts` (Browser, Unit).
 - Verleih (Phase 2, P2.5, Runde 9; Bereich `loans`, Seite „Verleih“): `Area::Loans` gibt es nur in einer Stadt mit
   freigeschalteter Aufgabe „Ausgeliehen an“ oder „Rückgabe“ (`Area::requiredTasks`); F3: mit Datenfilter kein
   Zugriff. Abweichung vom Plan: keine eigenen Aktionen `loan.lend`/`returns.process`, der Bereich Ändern genügt.

@@ -7,7 +7,7 @@ import {
     type BookableStatus,
     type DeviceListItem,
 } from '../api/devices';
-import { can } from '../api/permissions';
+import { can, mayChooseMaintenance } from '../api/permissions';
 import { currentPermissions } from '../auth/session';
 import { adminLocationStore, bulkChangeState } from '../data';
 import { MAX_COMMENT_LENGTH } from '../data/booking';
@@ -38,6 +38,12 @@ const KEEP = 'keep';
 /** Standort bzw. Status nur mit der Aktion der Rolle (Feldregeln von POST devices/bulk/state). */
 const canMove = computed(() => can(currentPermissions.value, 'book.move'));
 const canSetStatus = computed(() => can(currentPermissions.value, 'book.status'));
+/** Ohne „in Wartung“ mit der Einschränkung `no_maintenance` (Maskenverwaltung, M2). */
+const statusChoices = computed(() =>
+    mayChooseMaintenance(currentPermissions.value)
+        ? BOOKABLE_STATUSES
+        : BOOKABLE_STATUSES.filter((entry) => entry !== 'maintenance'),
+);
 
 const id = useId();
 const location = ref(KEEP);
@@ -158,7 +164,7 @@ async function submit(): Promise<void> {
                 <input v-model="status" type="radio" :name="`${id}-status`" :value="KEEP" />
                 Status nicht ändern
             </label>
-            <label v-for="entry in BOOKABLE_STATUSES" :key="entry" class="check">
+            <label v-for="entry in statusChoices" :key="entry" class="check">
                 <input v-model="status" type="radio" :name="`${id}-status`" :value="entry" />
                 {{ STATUS_LABELS[entry] }}
             </label>

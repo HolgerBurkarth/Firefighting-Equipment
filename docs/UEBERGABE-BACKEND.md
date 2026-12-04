@@ -8,6 +8,84 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-04 – „Freigaben und Zuordnung (Maskenverwaltung, M3)“
+
+Anmerkung Phil (Immendingen, 04.12.2026), Plan `docs/PLAN-MASKEN.md`, Entscheidungen Holger F2–F4. Nur Erweiterungen;
+`ClientApi` unverändert:
+
+- Migrationen 0071 `fe_device_types.personal` (Standard 0), 0072 `fe_devices.assigned_to` (Konto der Stadt, je Konto und
+  Typ höchstens eine Ausrüstung über UNIQUE `(tenant_id, assigned_to, device_type_id)`, nie bei ausgesonderter), 0073
+  `fe_user_spec_releases` (Freigaben: Konto × Spezifikation).
+- `POST device-types/{id}/personal {personal}` (`device_types` Ändern): Typ „persönlich zuordenbar“; JSON `personal` am
+  Typ und an `device_type` jeder Geräte-Antwort.
+- Jede Geräte-Antwort: `assigned_to {id, name}|null`. `POST devices/{id}/fields` nimmt `assigned_to_id` (Feldregel
+  `device.edit`; `null` = Zuordnung beenden; nur aktive, nicht gesperrte Konten der Stadt, sonst 400; Typ nicht persönlich
+  oder Ausrüstung benutzt/defekt → 409); hatte das Konto schon eine Ausrüstung dieses Typs, endet deren Zuordnung (Standort
+  und Status bleiben). Ein Typwechsel beendet die Zuordnung. Verlauf: `field_changed` mit Feld `assigned_to`
+  („Zugeordnet an“, Werte = Namen).
+- Neue Aktion `device.assign_self` („Mir zuordnen“, Gruppe Buchen, braucht `search` Ansehen; im Katalog):
+  `POST devices/{id}/assign-self {version, comment?}` → `{device, previous}`. Nur einsatzbereite, nicht zugeordnete
+  Ausrüstung eines persönlichen Typs, bei einer Spezifikation „nur mit Freigabe“ nur mit Freigabe (auch für Admins), sonst
+  409 `rule_violation`. Die bisherige Ausrüstung desselben Typs des Kontos wird „benutzt“ gemeldet und kommt in die
+  Sammelstelle für Benutztes (sonst bleibt der Standort); `previous` ist ihr Stand. Sollbestand wird dabei nicht geprüft.
+- Die Zuordnung endet automatisch bei Status benutzt oder defekt, beim Verleih und beim Aussondern (auch im CSV-Import
+  bei „defekt“ oder Typwechsel), jeweils mit eigenem Eintrag `field_changed`.
+- `POST users/{id}/releases {spec_ids}` (`users` Ändern) ersetzt die Freigaben eines Kontos (nur Spezifikationen der
+  Stadt mit „nur mit Freigabe“, sonst 400; höchstens 100); `UserJson` hat `releases` (IDs).
+- `GET assignments[?device_type_id&spec_id]` (`devices` Ansehen): `{devices, device_types}` = zugeordnete, sichtbare
+  Ausrüstung (wie `GET devices`, nach Konto und Nummer) und die persönlichen Typen mit Spezifikationen.
+- Claude bekommt kein Werkzeug dafür; keine CSV-Spalte.
+- Tests: `DeviceAssignmentTest`, `TenantRoutePermissionsTest`, angepasste Feldlisten (`DeviceCreateTest`,
+  `DeviceListTest`, `InspectionDueTest`, `DeviceTypeEndpointsTest`, `UserAdministrationTest`, `RoleApiTest`).
+
+## 2026-12-04 – „Einschränkung „Darf „in Wartung“ nicht setzen“ (Maskenverwaltung, M2b)“
+
+- Was: Neue Einschränkung einer Rolle `no_maintenance` (Migration 0070 `fe_roles.restrict_no_maintenance`, Standard 0,
+  CHECK: nie bei der Rolle Admin). Im Katalog (`GET permission-catalog`, `restrictions`), in den Rollen
+  (`restrictions` lesen und speichern, Kopie und Übernahme behalten sie) und in `auth/me` (`permissions.restrictions`).
+  Wirkung (`NoMaintenanceGuard`): Status `maintenance` bei `POST devices/{id}/state` (online und offline), je Eintrag in
+  `POST devices/bulk/state` und als `out_status` in `POST devices/swap` → 403 `restricted_action` mit eigener Meldung.
+  `HttpException::restrictedAction` nimmt dafür eine Meldung. Die Seite „Wartung“ (Bereich `maintenance`) und die
+  Umwandlung offline in die Werkstatt sind nicht betroffen.
+- Warum: Anmerkung Phil (Immendingen): Atemschutzträger sollen beim Tausch nicht „in Wartung“ wählen, der Gerätewart schon.
+- Tests: `NoMaintenanceRestrictionTest`, `RoleApiTest::testNoMaintenanceRestrictionIsSavedAndCopied`,
+  `PermissionCatalogFixtureTest` (Datei `tests/Fixtures/permission-catalog.json` ergänzt).
+
+## 2026-12-04 – „Sammelstelle: „einsatzbereit“ beim Hineinbuchen gesperrt (Maskenverwaltung, M2a)“
+
+- Was: Wie bei der Werkstatt (01.12.2026) gilt jetzt auch für Standorte mit der Aufgabe Sammelstelle (`collection`)
+  samt Fächern: Eine Buchung, die Ausrüstung von außerhalb hineinbringt, darf nicht „einsatzbereit“ sein.
+  `POST devices/{id}/state` und `devices/bulk/state` (je Eintrag) → 409 `rule_violation` mit
+  `DeviceRepository::COLLECTION_READY_MESSAGE`; offline (`occurred_at`) wird „einsatzbereit“ zu „benutzt“, bei einer
+  Sammelstelle, die nur Defekte annimmt (`collection_accepts = defective`), zu „defekt“. Innerhalb der Sammelstelle
+  (Fach, Status) gilt die Regel nicht. Code: `DeviceRepository::intoTask` ersetzt `intoWorkshop`.
+- Warum: Anmerkung Phil (Immendingen): in die Sammelstelle kommt nur Benutztes oder Defektes.
+- Tests: `MaintenanceTest` (online, Sammelaktion, offline, innerhalb), Browser `booking.spec.ts`.
+
+## 2026-12-04 – „Spezifikation je Ausrüstungstyp (Maskenverwaltung, M1)“
+
+Anmerkung Phil (Immendingen, 04.12.2026), Plan `docs/PLAN-MASKEN.md`, Entscheidung Holger F1 (Werte je Ausrüstungstyp). Nur
+Erweiterungen; `ClientApi` unverändert:
+
+- Migrationen 0067 `fe_device_type_specs` (je Typ: `name` je Typ eindeutig ohne Groß-/Kleinschreibung, höchstens 50 Zeichen,
+  `requires_release`, `active`), 0068 `fe_devices.spec_id` (Fremdschlüssel `(spec_id, tenant_id, device_type_id)`: nur eine
+  Spezifikation des eigenen Typs), 0069 CHECK der Felder von `field_changed` um `spec` und `assigned_to` (für M3) erweitert.
+- `POST device-types/{id}/specs {name, requires_release?}` → 201 und `POST device-types/{id}/specs/{spec} {name?,
+  requires_release?, active?}` (mindestens eines; `device_types` Ändern). Antwort `{device_type}`; jeder Typ hat zusätzlich
+  `specs [{id, name, requires_release, active}]` (natürlich nach Name). Name vergeben 409 `name_taken`, Spezifikation eines
+  anderen Typs bzw. fremd 404.
+- Ausrüstung: `spec {id, name}|null` in jeder Antwort (Liste, Einzelansicht, `inspection-due`); `POST devices` und `POST
+  devices/{id}/fields` nehmen `spec_id` (Feldregel `device.edit`; anderer Typ oder unbekannt 400, deaktiviert 409, eine schon
+  gesetzte deaktivierte darf bleiben, `null` leert). Ein Typwechsel (auch beim Wiederaufnehmen und im Import) leert sie, eigener
+  Eintrag `field_changed` mit Feld `spec` (Bezeichnung „Spezifikation“). `GET devices` und `devices/export`: Filter `spec_id`,
+  `q` sucht auch im Namen der Spezifikation.
+- CSV: Spalte „Spezifikation“ nach „Ausrüstungstyp“ (Export und Import; Import über den Namen innerhalb des Typs der Zeile, leer =
+  keine, ohne Spalte unverändert; unbekannt bzw. deaktiviert = Fehler der Zeile); „Gültige Werte“ nennt sie je Typ.
+- Claude: `specification` in der Ausrüstung, wenn gesetzt.
+- Tests `DeviceSpecTest`, `DeviceImportSpecTest`, angepasst `DeviceExportTest`, `DeviceImportFileTest`,
+  `DeviceImportPreviewTest`, `DeviceImportTemplateTest`, `DeviceTypeEndpointsTest`, `TenantRoutePermissionsTest`,
+  `DeviceStatusTest`. CLAUDE.md: "Standorte und Geräte", Spezifikation.
+
 ## 2026-12-01 – „Enter mit einem Teil der Nummer nimmt den einzigen Treffer (Verleihen, Rückgabe)“
 
 - `POST returns/suggest`: jeder Vorschlag hat zusätzlich `tier` (1 Nummer bzw. Scan-Code genau, 2 eine Zahl der Nummer genau,

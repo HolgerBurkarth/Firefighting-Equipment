@@ -194,6 +194,68 @@ test.describe('Ausrüstungstypen (PC)', () => {
         ]);
     });
 
+    test('Persönlich zuordenbar: ankreuzen und Chip (Maskenverwaltung, M4)', async ({
+        page,
+        apiRequests,
+    }) => {
+        await open(page);
+        const form = dialog(page);
+        await page.getByRole('button', { name: 'Atemschutzmaske bearbeiten' }).click();
+        await expect(form.getByTestId('personal')).not.toBeChecked();
+        await form.getByTestId('personal').check();
+        await form.getByRole('button', { name: 'Speichern' }).click();
+        await expect(page.getByTestId('success-notice')).toHaveText(
+            '„Atemschutzmaske“ ist jetzt persönlich zuordenbar.',
+        );
+        await expect(page.getByTestId('personal-2')).toHaveText('persönlich');
+        expect(
+            apiRequests
+                .filter((request) => request.method === 'POST')
+                .map((request) => [request.path, request.body]),
+        ).toEqual([['api/v1/device-types/2/personal', { personal: true }]]);
+    });
+
+    test('Spezifikationen: anlegen, „nur mit Freigabe“, umbenennen, deaktivieren', async ({
+        page,
+        apiRequests,
+    }) => {
+        await open(page);
+        const form = dialog(page);
+        await page.getByRole('button', { name: 'Atemschutzmaske bearbeiten' }).click();
+        await form.getByTestId('spec-add').click();
+        await form.getByLabel('Name der Spezifikation 1').fill('Standard');
+        await form.getByTestId('spec-add').click();
+        await form.getByLabel('Name der Spezifikation 2').fill('standard');
+        await expect(form.getByText('Diese Spezifikation gibt es schon.')).toBeVisible();
+        await expect(form.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+        await form.getByLabel('Name der Spezifikation 2').fill('Maskenbrille');
+        await form.getByRole('checkbox', { name: 'Nur mit Freigabe' }).nth(1).check();
+        await form.getByRole('button', { name: 'Speichern' }).click();
+        await expect(page.getByTestId('success-notice')).toHaveText(
+            'Spezifikationen von „Atemschutzmaske“ gespeichert.',
+        );
+        await expect(page.getByTestId('specs-2')).toHaveText(
+            'Spezifikationen: Maskenbrille (Freigabe) · Standard',
+        );
+
+        // Bestehende ändern: umbenennen und deaktivieren (nur geänderte Felder gehen raus).
+        await page.getByRole('button', { name: 'Atemschutzmaske bearbeiten' }).click();
+        await form.getByLabel('Name der Spezifikation 2').fill('Normal');
+        await form.getByRole('checkbox', { name: 'Aktiv' }).first().uncheck();
+        await form.getByRole('button', { name: 'Speichern' }).click();
+        await expect(page.getByTestId('specs-2')).toHaveText('Spezifikationen: Normal');
+        expect(
+            apiRequests
+                .filter((request) => request.method === 'POST')
+                .map((request) => [request.path, request.body]),
+        ).toEqual([
+            ['api/v1/device-types/2/specs', { name: 'Standard', requires_release: false }],
+            ['api/v1/device-types/2/specs', { name: 'Maskenbrille', requires_release: true }],
+            ['api/v1/device-types/2/specs/952', { active: false }],
+            ['api/v1/device-types/2/specs/951', { name: 'Normal' }],
+        ]);
+    });
+
     test('deaktivieren mit Rückfrage, wieder aktivieren', async ({ page, apiRequests }) => {
         await open(page);
         const form = dialog(page);

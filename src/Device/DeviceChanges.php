@@ -29,6 +29,7 @@ final readonly class DeviceChanges
                 DeviceField::Identifier => $value instanceof DeviceIdentifier,
                 DeviceField::ScanCode => $value === null || $value instanceof ScanCode,
                 DeviceField::DeviceType => is_int($value),
+                DeviceField::Spec, DeviceField::AssignedTo => $value === null || is_int($value),
                 DeviceField::ProcuredOn => $value === null || $value instanceof DeviceDate,
                 default => $value === null || is_string($value),
             };
@@ -60,6 +61,26 @@ final readonly class DeviceChanges
     public function deviceTypeId(): ?int
     {
         $value = $this->values[DeviceField::DeviceType->value] ?? null;
+
+        return is_int($value) ? $value : null;
+    }
+
+    /**
+     * Neue Spezifikation (null = keine); nur sinnvoll mit has(DeviceField::Spec).
+     */
+    public function specId(): ?int
+    {
+        $value = $this->values[DeviceField::Spec->value] ?? null;
+
+        return is_int($value) ? $value : null;
+    }
+
+    /**
+     * Neues Konto der Zuordnung (null = niemandem); nur sinnvoll mit has(DeviceField::AssignedTo).
+     */
+    public function assignedTo(): ?int
+    {
+        $value = $this->values[DeviceField::AssignedTo->value] ?? null;
 
         return is_int($value) ? $value : null;
     }

@@ -44,7 +44,7 @@ export const ADMIN_MENU: readonly AdminMenuEntry[] = [
         route: 'devices',
         label: 'Ausrüstung',
         icon: 'devices',
-        sections: ['device-details', 'device-new', 'device-import'],
+        sections: ['device-details', 'device-new', 'device-import', 'assignments'],
     },
     { route: 'locations', label: 'Standorte', icon: 'location' },
     { route: 'device-types', label: 'Ausrüstungstypen', icon: 'tag' },

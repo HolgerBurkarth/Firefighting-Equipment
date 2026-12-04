@@ -37,7 +37,7 @@ final class DeviceExportTest extends ExportApiTestCase
         self::assertSame('nosniff', $response->headers()['X-Content-Type-Options']);
         self::assertSame('3', $response->headers()['X-Api-Version']);
         self::assertSame(
-            "\xEF\xBB\xBFNummer;Scan-Code;Ausrüstungstyp;Standort;Status;Nächste Wartung;Seriennummer;Hersteller;Modell;Beschaffungsdatum;Notiz\r\n",
+            "\xEF\xBB\xBFNummer;Scan-Code;Ausrüstungstyp;Spezifikation;Standort;Status;Nächste Wartung;Seriennummer;Hersteller;Modell;Beschaffungsdatum;Notiz\r\n",
             $body,
         );
     }
@@ -68,14 +68,14 @@ final class DeviceExportTest extends ExportApiTestCase
         [, $body] = $this->download('devices/export');
 
         self::assertSame(
-            "\xEF\xBB\xBFNummer;Scan-Code;Ausrüstungstyp;Standort;Status;Nächste Wartung;Seriennummer;Hersteller;Modell;Beschaffungsdatum;Notiz\r\n"
-            . "MA-01;0104006381333931\x1D10AB 7;Atemschutzmaske;HLF 20 / G1;in Wartung;01.03.2027;\"S;1\";Dräger;\"FPS \"\"7000\"\"\";01.05.2024;\"Ventil prüfen\nGröße M\"\r\n"
-            . "Wärmebild 1;;Atemschutzmaske;Lager;einsatzbereit;;;;;;\r\n",
+            "\xEF\xBB\xBFNummer;Scan-Code;Ausrüstungstyp;Spezifikation;Standort;Status;Nächste Wartung;Seriennummer;Hersteller;Modell;Beschaffungsdatum;Notiz\r\n"
+            . "MA-01;0104006381333931\x1D10AB 7;Atemschutzmaske;;HLF 20 / G1;in Wartung;01.03.2027;\"S;1\";Dräger;\"FPS \"\"7000\"\"\";01.05.2024;\"Ventil prüfen\nGröße M\"\r\n"
+            . "Wärmebild 1;;Atemschutzmaske;;Lager;einsatzbereit;;;;;;\r\n",
             $body,
         );
         self::assertSame([
-            ['MA-01', "0104006381333931\x1D10AB 7", 'Atemschutzmaske', 'HLF 20 / G1', 'in Wartung', '01.03.2027', 'S;1', 'Dräger', 'FPS "7000"', '01.05.2024', "Ventil prüfen\nGröße M"],
-            ['Wärmebild 1', '', 'Atemschutzmaske', 'Lager', 'einsatzbereit', '', '', '', '', '', ''],
+            ['MA-01', "0104006381333931\x1D10AB 7", 'Atemschutzmaske', '', 'HLF 20 / G1', 'in Wartung', '01.03.2027', 'S;1', 'Dräger', 'FPS "7000"', '01.05.2024', "Ventil prüfen\nGröße M"],
+            ['Wärmebild 1', '', 'Atemschutzmaske', '', 'Lager', 'einsatzbereit', '', '', '', '', '', ''],
         ], $this->rows('devices/export'));
     }
 
@@ -95,13 +95,13 @@ final class DeviceExportTest extends ExportApiTestCase
 
         self::assertStringContainsString("\r\n'-12;", $body);
         self::assertStringContainsString(
-            "\r\nMA-01;'=0104;Atemschutzmaske;HLF 20 / G1;einsatzbereit;;'+49 7462;\"'=HYPERLINK(\"\"http://example.org\"\")\";'@SUMME(A1);;''=1\r\n",
+            "\r\nMA-01;'=0104;Atemschutzmaske;;HLF 20 / G1;einsatzbereit;;'+49 7462;\"'=HYPERLINK(\"\"http://example.org\"\")\";'@SUMME(A1);;''=1\r\n",
             $body,
         );
         $rows = array_slice(self::parse($body), 1);
         self::assertSame(['-12', 'MA-01'], array_map(CsvFormat::removeFormulaGuard(...), self::column($rows, 0)));
         self::assertSame('=0104', CsvFormat::removeFormulaGuard($rows[1][1]));
-        self::assertSame("'=1", CsvFormat::removeFormulaGuard($rows[1][10]));
+        self::assertSame("'=1", CsvFormat::removeFormulaGuard($rows[1][11]));
     }
 
     public function testNaturalSortAndRetiredOnlyOnRequest(): void
@@ -114,7 +114,7 @@ final class DeviceExportTest extends ExportApiTestCase
         self::assertSame(['MA-1', 'MA-2', 'ma-3', 'MA-10'], self::column($this->rows('devices/export'), 0));
         self::assertSame(['MA-1', 'MA-2', 'ma-3', 'MA-4', 'MA-10'], self::column($this->rows('devices/export?include_retired=1'), 0));
         self::assertSame([['MA-4', 'ausgesondert']], array_map(
-            static fn (array $row): array => [$row[0], $row[4]],
+            static fn (array $row): array => [$row[0], $row[5]],
             $this->rows('devices/export?status=retired'),
         ));
     }

@@ -34,8 +34,11 @@ const F5 = deviceJson(5, {
     location: { id: 7, name: 'Lager', path: 'Lager' },
 });
 
-function me(actions: readonly string[]) {
-    return { status: 200, body: meBody('user', 'Gerd', permissionsJson(SEARCH, actions)) } as const;
+function me(actions: readonly string[], restrictions: readonly string[] = []) {
+    return {
+        status: 200,
+        body: meBody('user', 'Gerd', permissionsJson(SEARCH, actions, false, restrictions)),
+    } as const;
 }
 
 function stockError(canOverride: boolean): MockResponse {
@@ -149,6 +152,32 @@ test.describe('Sollbestand: Tauschen statt Fehlermeldung', () => {
     test('„Tauschen …“ gibt es auch ohne Fehler', async ({ page }) => {
         await openFromSearch(page);
         await expect(page.getByTestId('swap-open')).toBeEnabled();
+    });
+});
+
+test.describe('Einschränkung „Darf „in Wartung“ nicht setzen“ (Maskenverwaltung, M2)', () => {
+    test.use({
+        api: {
+            'GET api/v1/auth/me': me(
+                ['book.move', 'book.status', 'device.swap'],
+                ['no_maintenance'],
+            ),
+            'GET api/v1/devices': devicesEndpoint([M1, M9, M8, F5]),
+            ...deviceDetail(M1),
+            ...LOCATIONS,
+        },
+    });
+
+    test('weder beim Buchen noch beim Tauschen „in Wartung“', async ({ page }) => {
+        await openFromSearch(page);
+        await expect(page.getByRole('button', { name: 'Defekt' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'In Wartung' })).toHaveCount(0);
+
+        await page.getByTestId('swap-open').click();
+        const dialog = page.getByTestId('form-dialog');
+        await expect(dialog.getByTestId('swap-state-used')).toBeVisible();
+        await expect(dialog.getByTestId('swap-state-defective')).toBeVisible();
+        await expect(dialog.getByTestId('swap-state-maintenance')).toHaveCount(0);
     });
 });
 

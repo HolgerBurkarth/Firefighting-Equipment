@@ -15,10 +15,27 @@ enum Restriction: string
     /** Bei Einmalgeräten nur „Benutzt melden“: kein Umbuchen und kein Status setzen (fe_roles.restrict_single_use). */
     case SingleUseUsedOnly = 'single_use_used_only';
 
+    /** Darf den Status „in Wartung“ nicht setzen (fe_roles.restrict_no_maintenance, Maskenverwaltung, M2). */
+    case NoMaintenance = 'no_maintenance';
+
+    /**
+     * Einschränkungen aus den Spalten von fe_roles, Reihenfolge der Fälle.
+     *
+     * @return list<self>
+     */
+    public static function fromFlags(bool $singleUseUsedOnly, bool $noMaintenance): array
+    {
+        return array_values(array_filter([
+            $singleUseUsedOnly ? self::SingleUseUsedOnly : null,
+            $noMaintenance ? self::NoMaintenance : null,
+        ]));
+    }
+
     public function label(): string
     {
         return match ($this) {
             self::SingleUseUsedOnly => 'Bei Einmalgeräten nur „Benutzt melden“',
+            self::NoMaintenance => 'Darf „in Wartung“ nicht setzen',
         };
     }
 
@@ -26,6 +43,7 @@ enum Restriction: string
     {
         return match ($this) {
             self::SingleUseUsedOnly => 'Einmalgeräte darf diese Rolle nicht umbuchen und nicht auf einen anderen Status setzen, nur als benutzt melden.',
+            self::NoMaintenance => 'Beim Buchen und Tauschen gibt es für diese Rolle nur „einsatzbereit“, „defekt“ und „benutzt“; „in Wartung“ setzt der Gerätewart.',
         };
     }
 }

@@ -49,7 +49,7 @@ final class DeviceImportFileTest extends TestCase
         $file = DeviceImportFile::parse(CsvFormat::BOM . self::HEADER
             . "MA-01;'+0104006381333931\x1D10AB\t;Atemschutzmaske;HLF 20 / G1;in Wartung;01.03.2027;'-12;Dräger;\"FPS \"\"7000\"\"\";1.5.2024;\"Ventil\r\nprüfen\"\r\n");
 
-        self::assertSame(ImportColumn::cases(), $file->columns);
+        self::assertSame(array_values(array_filter(ImportColumn::cases(), static fn (ImportColumn $c): bool => $c !== ImportColumn::Spec)), $file->columns);
         self::assertSame(hash('sha256', CsvFormat::BOM . self::HEADER
             . "MA-01;'+0104006381333931\x1D10AB\t;Atemschutzmaske;HLF 20 / G1;in Wartung;01.03.2027;'-12;Dräger;\"FPS \"\"7000\"\"\";1.5.2024;\"Ventil\r\nprüfen\"\r\n"), $file->hash);
         $row = $file->rows[0];
@@ -154,7 +154,7 @@ final class DeviceImportFileTest extends TestCase
         $e = self::fileError("Kennung;Seriennumer;Farbe\r\nMA-01;1;rot\r\n");
 
         self::assertSame(
-            'Unbekannte Spalten: „Seriennumer“, „Farbe“. Möglich sind: Nummer, Scan-Code, Ausrüstungstyp, Standort, Status, Nächste Wartung, Seriennummer, Hersteller, Modell, Beschaffungsdatum, Notiz.',
+            'Unbekannte Spalten: „Seriennumer“, „Farbe“. Möglich sind: Nummer, Scan-Code, Ausrüstungstyp, Spezifikation, Standort, Status, Nächste Wartung, Seriennummer, Hersteller, Modell, Beschaffungsdatum, Notiz.',
             $e->getMessage(),
         );
         self::assertSame(['line' => 1, 'columns' => ['Seriennumer', 'Farbe']], $e->details);

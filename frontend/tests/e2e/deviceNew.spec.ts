@@ -86,7 +86,16 @@ test.use({
         'GET api/v1/auth/me': { status: 200, body: meBody('admin', 'Thomas Keller') },
         ...ADMIN_OVERVIEW,
         ...deviceTypeServer([
-            { id: 1, name: 'Atemschutzmaske', count: 3 },
+            {
+                id: 1,
+                name: 'Atemschutzmaske',
+                count: 3,
+                specs: [
+                    { id: 5, name: 'Standard' },
+                    { id: 6, name: 'Maskenbrille', requiresRelease: true },
+                    { id: 7, name: 'Alt', active: false },
+                ],
+            },
             { id: 2, name: 'Atemschutzgerät', count: 1 },
             { id: 3, name: 'Funkgerät', active: false },
         ]),
@@ -148,6 +157,36 @@ test.describe('Neue Ausrüstung', () => {
         await page.keyboard.press('Escape');
         await page.getByRole('combobox', { name: 'Standort' }).click();
         await expect(page.getByRole('option')).toHaveText(['HLF 20', 'HLF 20 / G1', 'LF 10']);
+    });
+
+    test('Spezifikation: nur beim Typ mit Spezifikationen, nur aktive, Typwechsel leert sie', async ({
+        page,
+        apiRequests,
+    }) => {
+        await open(page);
+        await expect(page.getByRole('combobox', { name: 'Spezifikation' })).toHaveCount(0);
+        await choose(page, 'Ausrüstungstyp', 'Atemschutzmaske');
+        await page.getByRole('combobox', { name: 'Spezifikation' }).click();
+        await expect(page.getByRole('option')).toHaveText([/^keine/, 'Maskenbrille', 'Standard']);
+        await page.getByRole('option', { name: 'Maskenbrille', exact: true }).click();
+        await choose(page, 'Ausrüstungstyp', 'Atemschutzgerät');
+        await expect(page.getByRole('combobox', { name: 'Spezifikation' })).toHaveCount(0);
+        await choose(page, 'Ausrüstungstyp', 'Atemschutzmaske');
+        await expect(page.getByRole('combobox', { name: 'Spezifikation' })).toHaveText(/keine/);
+        await choose(page, 'Spezifikation', 'Maskenbrille');
+        await page.getByLabel(/^Nummer/).fill('M30');
+        await choose(page, 'Standort', 'LF 10');
+        await page.getByRole('button', { name: 'Speichern und nächstes' }).click();
+        await expect(page.getByTestId('created')).toContainText('M30 angelegt.');
+        expect(posts(apiRequests)).toEqual([
+            {
+                identifier: 'M30',
+                device_type_id: 1,
+                spec_id: 6,
+                location_id: 20,
+                status: 'ready',
+            },
+        ]);
     });
 
     test('ohne Eingaben: Meldungen an den Pflichtfeldern, keine Anfrage', async ({

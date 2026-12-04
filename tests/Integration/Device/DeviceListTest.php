@@ -42,13 +42,13 @@ final class DeviceListTest extends DeviceApiTestCase
         self::assertSame([5, 50, 0], [$json['total'], $json['limit'], $json['offset']]);
         self::assertSame(['M1', 'M2', 'm3', 'M10', 'MA-1'], array_column($json['devices'], 'identifier'));
         self::assertSame(
-            ['id', 'identifier', 'scan_code', 'device_type', 'location', 'status', 'status_label', 'next_inspection_due', 'version', 'serial_number', 'manufacturer', 'model',
+            ['id', 'identifier', 'scan_code', 'device_type', 'spec', 'assigned_to', 'location', 'status', 'status_label', 'next_inspection_due', 'version', 'serial_number', 'manufacturer', 'model',
                 'state_changed_at'],
             array_keys($json['devices'][0]),
         );
         self::assertSame([null, null, null], [$json['devices'][0]['serial_number'], $json['devices'][0]['manufacturer'], $json['devices'][0]['model']]);
         self::assertSame(['id' => $this->g1, 'name' => 'G1', 'path' => 'HLF 20 / G1'], $json['devices'][0]['location']);
-        self::assertSame(['id' => $this->typeId, 'name' => 'Atemschutzmaske', 'single_use' => false], $json['devices'][0]['device_type']);
+        self::assertSame(['id' => $this->typeId, 'name' => 'Atemschutzmaske', 'single_use' => false, 'personal' => false], $json['devices'][0]['device_type']);
     }
 
     public function testListContainsSearchableMasterData(): void

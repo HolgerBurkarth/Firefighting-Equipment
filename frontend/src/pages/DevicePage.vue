@@ -19,6 +19,7 @@ import FocusHeader from '../components/FocusHeader.vue';
 import LocationPicker from '../components/LocationPicker.vue';
 import {
     adminDeviceList,
+    assignToMe,
     bookingQueue,
     deviceStore,
     locationStore,
@@ -34,6 +35,8 @@ import {
     MIN_DEFECT_COMMENT_LENGTH,
     normalizeComment,
     setBookingNotice,
+    collectionLocationIds,
+    COLLECTION_READY_HINT,
     workshopLocationIds,
     WORKSHOP_READY_HINT,
 } from '../data/booking';
@@ -41,6 +44,12 @@ import { actionTime, offlineBookingProblem, pendingDevice, queuedText } from '..
 import { offlineData } from '../data/offline';
 import { fetchClientConfig } from '../api/clientConfig';
 import { parseStockBlock, stockBlockText } from '../data/swap';
+import {
+    assignSelfNotice,
+    assignSelfQuestion,
+    assignSelfState,
+    previousAssigned,
+} from '../data/assignments';
 import { ensureUsedTarget, usedTargetName, usedTargetText } from '../data/usedTarget';
 import { currentAppBase } from '../runtime/appBase';
 import { connectivity, isOffline } from '../runtime/connectivity';
@@ -51,7 +60,7 @@ import {
 } from '../data/recentLocations';
 import { closeQueryView, returnTo } from '../router/back';
 import { useUnsavedInput } from '../runtime/unsavedInput';
-import { can, restricted } from '../api/permissions';
+import { can, mayChooseMaintenance, restricted } from '../api/permissions';
 import { canOpenRoute } from '../auth/redirect';
 import { currentPermissions, session } from '../auth/session';
 
@@ -69,6 +78,13 @@ const canSetStatus = computed(() => can(currentPermissions.value, 'book.status')
 const canReportUsed = computed(() => can(currentPermissions.value, 'device.used'));
 /** Tauschen (P2.8): Ausrüstung heraus, Ersatz hinein, in einer Buchung (nur mit Verbindung). */
 const canSwap = computed(() => can(currentPermissions.value, 'device.swap'));
+/** „Mir zuordnen“ (Maskenverwaltung, M4): persönliche Ausrüstung, z. B. die eigene Maske. */
+const canAssignSelf = computed(() => can(currentPermissions.value, 'device.assign_self'));
+const assignState = computed(() =>
+    device.value === null
+        ? ({ kind: 'none' } as const)
+        : assignSelfState(device.value, session.value?.user.id ?? null),
+);
 /**
  * Einschränkung „Bei Einmalgeräten nur benutzt melden“: Bei einem Einmalgerät gibt es dann weder
  * Standort noch Status, nur „Benutzt melden“ (der Server lehnt anderes mit 403 restricted_action ab).
@@ -77,6 +93,12 @@ const usedOnly = computed(
     () =>
         restricted(currentPermissions.value, 'single_use_used_only') &&
         device.value?.deviceType.singleUse === true,
+);
+/** Status, die die Rolle wählen darf: ohne „in Wartung“ mit der Einschränkung `no_maintenance` (M2). */
+const statusChoices = computed(() =>
+    mayChooseMaintenance(currentPermissions.value)
+        ? BOOKABLE_STATUSES
+        : BOOKABLE_STATUSES.filter((value) => value !== 'maintenance'),
 );
 const showMove = computed(() => canMove.value && !usedOnly.value);
 const showStatus = computed(() => canSetStatus.value && !usedOnly.value);
@@ -141,18 +163,32 @@ const changesStatus = computed(
  * Standort): „einsatzbereit“ ist dann gesperrt (01.12.2026); fertig meldet „Fertig gewartet“ auf „Wartung“.
  */
 const workshops = computed(() => workshopLocationIds(locationStore.state.locations ?? []));
-const intoWorkshop = computed(
-    () =>
+const collections = computed(() => collectionLocationIds(locationStore.state.locations ?? []));
+function into(ids: ReadonlySet<number>): boolean {
+    return (
         device.value !== null &&
         changesLocation.value &&
         locationId.value !== null &&
-        workshops.value.has(locationId.value) &&
-        !workshops.value.has(device.value.location.id),
+        ids.has(locationId.value) &&
+        !ids.has(device.value.location.id)
+    );
+}
+/**
+ * Hinweis, warum „einsatzbereit“ gesperrt ist: Werkstatt (01.12.2026) bzw. Sammelstelle (Maskenverwaltung, M2);
+ * `null` = frei.
+ */
+const readyBlock = computed(() =>
+    into(workshops.value)
+        ? WORKSHOP_READY_HINT
+        : into(collections.value)
+          ? COLLECTION_READY_HINT
+          : null,
 );
+const intoWorkshop = computed(() => readyBlock.value !== null);
 /** „in Wartung“ wurde beim Wählen der Werkstatt vorbelegt (nicht vom Nutzer). */
 let presetMaintenance = false;
 watch(intoWorkshop, (value) => {
-    if (value && status.value === 'ready') {
+    if (value && status.value === 'ready' && mayChooseMaintenance(currentPermissions.value)) {
         chosenStatus.value = device.value?.status === 'maintenance' ? null : 'maintenance';
         presetMaintenance = true;
     } else if (!value && presetMaintenance) {
@@ -451,6 +487,57 @@ function onSwapConflict(latest: DeviceListItem): void {
     }
 }
 
+/** „Mir zuordnen“ mit Rückfrage; die bisherige Ausrüstung desselben Typs nennt sie (lokale Liste). */
+const assignConfirmOpen = ref(false);
+const assignQuestion = computed(() => {
+    const current = device.value;
+    const me = session.value?.user.id ?? null;
+    if (current === null) {
+        return { title: '', description: '' };
+    }
+    const previous =
+        me === null
+            ? null
+            : previousAssigned(deviceStore.state.devices, me, current.deviceType.id, current.id);
+    return assignSelfQuestion(current, previous);
+});
+
+function askAssignSelf(): void {
+    if (device.value !== null && !saving.value) {
+        assignConfirmOpen.value = true;
+    }
+}
+
+async function assignSelf(): Promise<void> {
+    const current = device.value;
+    if (current === null || saving.value) {
+        return;
+    }
+    conflict.value = false;
+    saveError.value = null;
+    saving.value = true;
+    const result = await assignToMe(deviceId, { version: current.version });
+    saving.value = false;
+    if (!result.ok) {
+        const latest =
+            result.error.code === 'version_conflict' ? conflictDevice(result.error.details) : null;
+        if (latest !== null) {
+            device.value = latest;
+            conflict.value = true;
+        } else {
+            saveError.value = result.error;
+        }
+        return;
+    }
+    rememberDevice(deviceId);
+    setBookingNotice({
+        kind: 'success',
+        text: assignSelfNotice(result.data.device, result.data.previous),
+    });
+    saved.value = true;
+    await returnTo(router, ['search', 'inspections', 'devices', 'device-details', 'notice']);
+}
+
 /** Rückfrage vor „Benutzt melden“ (am Handy tippt man leicht daneben, das Gerät kann den Filter verlassen). */
 const usedConfirmOpen = ref(false);
 const usedConfirmTitle = computed(
@@ -623,7 +710,10 @@ async function submit(
             </RouterLink>
         </div>
 
-        <div v-else-if="!canMove && !canSetStatus && !canReportUsed" class="device-content">
+        <div
+            v-else-if="!canMove && !canSetStatus && !canReportUsed && !canAssignSelf"
+            class="device-content"
+        >
             <div class="notice notice-info" role="status" data-testid="device-view-only">
                 <p>Sie dürfen diese Ausrüstung nur ansehen, nicht umbuchen.</p>
             </div>
@@ -652,6 +742,35 @@ async function submit(
                         Stand. Bitte prüfen Sie Ihre Auswahl und speichern Sie erneut.
                     </p>
                 </div>
+
+                <section
+                    v-if="assignState.kind !== 'none'"
+                    class="device-section"
+                    aria-labelledby="assign-heading"
+                    data-testid="assignment"
+                >
+                    <h2 id="assign-heading" class="device-heading">Zuordnung</h2>
+                    <p v-if="assignState.kind === 'mine'" data-testid="assigned-to-me">
+                        Ihnen zugeordnet.
+                    </p>
+                    <p v-else-if="assignState.kind === 'other'" data-testid="assigned-other">
+                        Zugeordnet an {{ assignState.name }}. Eine andere Zuordnung setzt der Admin.
+                    </p>
+                    <p v-else-if="assignState.kind === 'not-ready'" class="hint">
+                        Niemandem zugeordnet. Zuordnen lässt sich nur einsatzbereite Ausrüstung.
+                    </p>
+                    <p v-else class="hint">Niemandem zugeordnet.</p>
+                    <button
+                        v-if="canAssignSelf && assignState.kind === 'free'"
+                        class="btn"
+                        type="button"
+                        data-testid="assign-self"
+                        :disabled="saving"
+                        @click="askAssignSelf"
+                    >
+                        Mir zuordnen …
+                    </button>
+                </section>
 
                 <section v-if="showMove" class="device-section" aria-labelledby="location-heading">
                     <h2 id="location-heading" class="device-heading">Standort</h2>
@@ -718,7 +837,7 @@ async function submit(
                     <h2 id="status-heading" class="device-heading">Status</h2>
                     <div class="status-choices">
                         <button
-                            v-for="value in BOOKABLE_STATUSES"
+                            v-for="value in statusChoices"
                             :key="value"
                             class="status-choice"
                             :class="`status-choice-${value}`"
@@ -738,12 +857,12 @@ async function submit(
                         </button>
                     </div>
                     <p
-                        v-if="intoWorkshop"
+                        v-if="readyBlock !== null"
                         id="workshop-hint"
                         class="workshop-hint"
                         data-testid="workshop-hint"
                     >
-                        {{ WORKSHOP_READY_HINT }}
+                        {{ readyBlock }}
                     </p>
                 </section>
 
@@ -846,7 +965,7 @@ async function submit(
                     {{ offlineProblem }}
                 </p>
                 <button
-                    v-if="!usedOnly"
+                    v-if="!usedOnly && (canMove || canSetStatus)"
                     class="btn btn-primary"
                     type="submit"
                     :disabled="saving || !hasChanges"
@@ -883,6 +1002,13 @@ async function submit(
             :description="usedConfirmDescription"
             confirm-label="Benutzt melden"
             @confirm="reportUsed"
+        />
+        <ConfirmDialog
+            v-model:open="assignConfirmOpen"
+            :title="assignQuestion.title"
+            :description="assignQuestion.description"
+            confirm-label="Mir zuordnen"
+            @confirm="assignSelf"
         />
         <ConfirmDialog
             v-model:open="overrideOpen"

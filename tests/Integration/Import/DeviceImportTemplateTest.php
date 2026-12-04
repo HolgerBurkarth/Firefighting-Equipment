@@ -40,8 +40,8 @@ final class DeviceImportTemplateTest extends ImportApiTestCase
         $rows = self::parse($body);
         self::assertSame(DeviceCsv::DEVICE_HEADER, $rows[0]);
         self::assertSame([
-            ['BEISPIEL-1', '', 'Atemschutzmaske', 'HLF 20', 'einsatzbereit', '15.06.2027', 'SN-12345', 'Beispiel GmbH', 'Modell A', '15.06.2026', 'Beispielzeile – vor dem Import löschen'],
-            ['BEISPIEL-2', '', 'Funkgerät', 'HLF 20 / G1', 'in Wartung', '', '', '', '', '', 'Beispielzeile – vor dem Import löschen'],
+            ['BEISPIEL-1', '', 'Atemschutzmaske', '', 'HLF 20', 'einsatzbereit', '15.06.2027', 'SN-12345', 'Beispiel GmbH', 'Modell A', '15.06.2026', 'Beispielzeile – vor dem Import löschen'],
+            ['BEISPIEL-2', '', 'Funkgerät', '', 'HLF 20 / G1', 'in Wartung', '', '', '', '', '', 'Beispielzeile – vor dem Import löschen'],
         ], array_slice($rows, 1));
     }
 
