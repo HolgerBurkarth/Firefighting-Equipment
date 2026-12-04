@@ -694,6 +694,20 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   Liste (`setDeviceTypeSingleUse`). Rollen: „3 · Einschränkungen“ im Editor (`catalog.restrictions`).
   Tests `usedReport.spec.ts`, `deviceTypes.spec.ts`, `roles.spec.ts`, Unit `permissions.spec.ts`,
   `bookingQueue.spec.ts`, `devicesApi.spec.ts`, `deviceTypesApi.spec.ts`, `roles.spec.ts`.
+- Sammeltausch (seit 04.12.2026, Wunsch Holger, Plan `docs/PLAN-SAMMELTAUSCH.md`): Auf „Suchen“ unter „Code scannen“
+  der Knopf „Tauschen (mehrere Ausrüstungen)“ (`bulk-swap-open`, nur mit `device.swap`), Ansicht `suchen?tauschen=1`
+  (`BulkSwapPanel`, ersetzt den Inhalt der Seite, Zurück schließt nur sie). Erfassen per Nummer oder Scan-Code (Enter,
+  Vorschläge wie „Verleihen“) oder Kamera (`CodeScanner` mit `continuous`). Gruppen und Paare in `src/data/bulkSwap.ts`
+  (`classifyForSwap`, `planBulkSwap`): „heraus“ = Fahrzeug (Ebene 1 Art Fahrzeug ohne Aufgabe Lager, auch im Fach, Status
+  egal), „Ersatz“ = einsatzbereit, nicht zugeordnet, sonst (Lager, Räume, extern), „nicht tauschbar“ mit Grund
+  (ausgesondert, verliehen, Sammelstelle/Werkstatt/Rückgabe, Einmalgerät bei `single_use_used_only`, unbekannter
+  Standort). Paare nur gleicher Typ und gleiche Spezifikation (ohne nur mit ohne), in der Reihenfolge des Erfassens; kein
+  Umschalten von Hand. „Jetzt tauschen (N)“ erst, wenn keine Ausrüstung ohne Partner bleibt und ein Zustand gewählt ist
+  (einer für alle, ohne Vorauswahl, „in Wartung“ nur mit `mayChooseMaintenance`); Rückfrage `bulkSwapConfirmText`, dann
+  je Paar `swapEquipment` nacheinander („3 von 8 getauscht …“), ohne Verbindung je Paar ein Eintrag `swap` in der
+  Warteschlange wie beim einzelnen Tausch. Geht eine Zuordnung über, nennen Paarzeile (`bulk-swap-person`), Rückfrage
+  und Beleg (`bulk-swap-receipt`) die Person; gescheiterte Paare bleiben mit der Meldung des Servers. Tests Browser
+  `bulkSwap.spec.ts`, Unit `bulkSwap.spec.ts`.
 - Prüffristen (`InspectionsPage`, `prueffristen`, KONZEPT.md Entscheidung 25): Abschnitte
   „Überfällig“ und „In den nächsten 30 Tagen fällig“ (`INSPECTION_WINDOW_DAYS` = 30, per Test gleich
   `InspectionWindow::DEFAULT_DAYS`) mit Anzahl. Im Modus `local` aus der Geräteliste

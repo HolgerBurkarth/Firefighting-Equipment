@@ -12,8 +12,11 @@ import {
 import { useRoute, useRouter } from 'vue-router';
 import type { ApiError } from '../api/client';
 import type { DeviceListItem } from '../api/devices';
+import { can } from '../api/permissions';
+import { currentPermissions } from '../auth/session';
 import BookingNoticeMessage from '../components/BookingNoticeMessage.vue';
 import BookingQueuePanel from '../components/BookingQueuePanel.vue';
+import BulkSwapPanel from '../components/BulkSwapPanel.vue';
 import OtherQueuesNotice from '../components/OtherQueuesNotice.vue';
 import CodeScanner from '../components/CodeScanner.vue';
 import DeviceCard from '../components/DeviceCard.vue';
@@ -49,6 +52,12 @@ const input = useTemplateRef<HTMLInputElement>('input');
 const SCANNER_QUERY = 'scannen';
 const scanButton = useTemplateRef<HTMLButtonElement>('scanButton');
 const scannerOpen = computed(() => route.query[SCANNER_QUERY] === '1');
+
+/** Sammeltausch (`?tauschen=1`, Plan `docs/PLAN-SAMMELTAUSCH.md`): eigene Ansicht, nur mit `device.swap`. */
+const SWAP_QUERY = 'tauschen';
+const swapButton = useTemplateRef<HTMLButtonElement>('swapButton');
+const maySwap = computed(() => can(currentPermissions.value, 'device.swap'));
+const swapOpen = computed(() => maySwap.value && route.query[SWAP_QUERY] === '1');
 
 const query = ref('');
 /** Nach Enter oder einem Scan ohne eindeutigen Treffer. */
@@ -191,6 +200,23 @@ function closeScanner(): Promise<void> {
     return closeQueryView(router, SCANNER_QUERY);
 }
 
+async function openSwap(): Promise<void> {
+    await router.push({ query: { ...route.query, [SWAP_QUERY]: '1' } });
+}
+
+function closeSwap(): Promise<void> {
+    return closeQueryView(router, SWAP_QUERY);
+}
+
+watch(swapOpen, async (open) => {
+    await nextTick();
+    if (open) {
+        document.querySelector<HTMLElement>('#bulk-swap-code')?.focus();
+    } else {
+        swapButton.value?.focus({ preventScroll: true });
+    }
+});
+
 // Nach dem Schließen zurück zum Knopf (Tastatur, Bildschirmleser).
 watch(scannerOpen, async (open) => {
     if (!open) {
@@ -265,10 +291,47 @@ function retry(): void {
 </script>
 
 <template>
-    <h1 class="visually-hidden">Suchen</h1>
+    <BulkSwapPanel v-if="swapOpen" @close="closeSwap" />
+    <template v-else>
+        <h1 class="visually-hidden">Suchen</h1>
 
-    <form class="search-form" role="search" @submit.prevent="onSubmit">
-        <label class="search-field">
+        <form class="search-form" role="search" @submit.prevent="onSubmit">
+            <label class="search-field">
+                <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M20 20l-4-4" />
+                </svg>
+                <span class="visually-hidden">Ausrüstung suchen</span>
+                <input
+                    ref="input"
+                    v-model="query"
+                    class="search-input"
+                    type="search"
+                    placeholder="Ausrüstung suchen, z. B. M1"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    enterkeyhint="search"
+                    @input="onInput"
+                />
+            </label>
+        </form>
+
+        <button
+            ref="scanButton"
+            class="btn btn-primary scan-button"
+            type="button"
+            data-testid="scan-button"
+            @click="openScanner"
+        >
             <svg
                 width="22"
                 height="22"
@@ -278,138 +341,116 @@ function retry(): void {
                 stroke-width="2"
                 aria-hidden="true"
             >
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-4-4" />
+                <path d="M4 8V5a1 1 0 0 1 1-1h3" />
+                <path d="M16 4h3a1 1 0 0 1 1 1v3" />
+                <path d="M20 16v3a1 1 0 0 1-1 1h-3" />
+                <path d="M8 20H5a1 1 0 0 1-1-1v-3" />
+                <path d="M7 12h10" />
             </svg>
-            <span class="visually-hidden">Ausrüstung suchen</span>
-            <input
-                ref="input"
-                v-model="query"
-                class="search-input"
-                type="search"
-                placeholder="Ausrüstung suchen, z. B. M1"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                enterkeyhint="search"
-                @input="onInput"
-            />
-        </label>
-    </form>
-
-    <button
-        ref="scanButton"
-        class="btn btn-primary scan-button"
-        type="button"
-        data-testid="scan-button"
-        @click="openScanner"
-    >
-        <svg
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            aria-hidden="true"
+            Code scannen
+        </button>
+        <button
+            v-if="maySwap"
+            ref="swapButton"
+            class="btn swap-button"
+            type="button"
+            data-testid="bulk-swap-open"
+            @click="openSwap"
         >
-            <path d="M4 8V5a1 1 0 0 1 1-1h3" />
-            <path d="M16 4h3a1 1 0 0 1 1 1v3" />
-            <path d="M20 16v3a1 1 0 0 1-1 1h-3" />
-            <path d="M8 20H5a1 1 0 0 1-1-1v-3" />
-            <path d="M7 12h10" />
-        </svg>
-        Code scannen
-    </button>
+            Tauschen (mehrere Ausrüstungen)
+        </button>
 
-    <CodeScanner v-if="scannerOpen" @detected="onDetected" @close="closeScanner" />
+        <CodeScanner v-if="scannerOpen" @detected="onDetected" @close="closeScanner" />
 
-    <BookingNoticeMessage v-if="bookingNotice !== null" :notice="bookingNotice" />
-    <OtherQueuesNotice />
-    <BookingQueuePanel />
+        <BookingNoticeMessage v-if="bookingNotice !== null" :notice="bookingNotice" />
+        <OtherQueuesNotice />
+        <BookingQueuePanel />
 
-    <p v-if="notFound" class="notice notice-info" role="status" data-testid="search-not-found">
-        Keine Ausrüstung mit diesem Code gefunden.
-    </p>
-    <ErrorNotice v-if="scanError !== null" :error="scanError" />
-
-    <!-- Noch nie geladen: Laden bzw. Fehler mit erneutem Versuch. -->
-    <template v-if="list.mode === null">
-        <p v-if="list.error === null" class="hint" role="status">Ausrüstung wird geladen …</p>
-        <ErrorNotice v-else :error="list.error">
-            <button class="btn" type="button" :disabled="list.loading" @click="retry">
-                Erneut versuchen
-            </button>
-        </ErrorNotice>
-    </template>
-
-    <template v-else>
-        <!-- Offline sagt es der Streifen oben (AppNotices). -->
-        <p
-            v-if="list.error !== null && !isOffline"
-            class="hint"
-            role="status"
-            data-testid="refresh-error"
-        >
-            Die Liste konnte nicht aufgefrischt werden, sie zeigt den letzten Stand.
-            <small>({{ list.error.code }})</small>
+        <p v-if="notFound" class="notice notice-info" role="status" data-testid="search-not-found">
+            Keine Ausrüstung mit diesem Code gefunden.
         </p>
+        <ErrorNotice v-if="scanError !== null" :error="scanError" />
 
-        <section v-if="hasQuery" class="results" aria-label="Treffer">
-            <ErrorNotice v-if="serverError !== null" :error="serverError" />
-            <p v-else-if="result === null || serverBusy" class="hint" role="status">
-                Suche läuft …
+        <!-- Noch nie geladen: Laden bzw. Fehler mit erneutem Versuch. -->
+        <template v-if="list.mode === null">
+            <p v-if="list.error === null" class="hint" role="status">Ausrüstung wird geladen …</p>
+            <ErrorNotice v-else :error="list.error">
+                <button class="btn" type="button" :disabled="list.loading" @click="retry">
+                    Erneut versuchen
+                </button>
+            </ErrorNotice>
+        </template>
+
+        <template v-else>
+            <!-- Offline sagt es der Streifen oben (AppNotices). -->
+            <p
+                v-if="list.error !== null && !isOffline"
+                class="hint"
+                role="status"
+                data-testid="refresh-error"
+            >
+                Die Liste konnte nicht aufgefrischt werden, sie zeigt den letzten Stand.
+                <small>({{ list.error.code }})</small>
             </p>
-            <template v-else>
-                <p class="hint" role="status" data-testid="search-count">
-                    <template v-if="result.total === 0"
-                        >Keine Ausrüstung passt zu „{{ query.trim() }}“.</template
-                    >
-                    <template v-else-if="result.total === 1">1 Treffer</template>
-                    <template v-else>{{ result.total }} Treffer</template>
+
+            <section v-if="hasQuery" class="results" aria-label="Treffer">
+                <ErrorNotice v-if="serverError !== null" :error="serverError" />
+                <p v-else-if="result === null || serverBusy" class="hint" role="status">
+                    Suche läuft …
                 </p>
-                <p v-if="narrow" class="notice notice-info" data-testid="search-narrow">
-                    Mehr als {{ result.hits.length }} Treffer – bitte weiter eingrenzen.
-                </p>
-                <ul class="device-list" data-testid="search-hits">
-                    <li v-for="device in result.hits" :key="device.id">
-                        <DeviceCard :device="device" />
-                    </li>
-                </ul>
-                <template v-if="result.moreTotal > 0">
-                    <button
-                        class="btn more-button"
-                        type="button"
-                        :aria-expanded="showMore"
-                        data-testid="search-more"
-                        @click="showMore = !showMore"
-                    >
-                        {{ showMore ? 'Weitere Treffer ausblenden' : 'Weitere Treffer anzeigen' }}
-                        ({{ result.moreTotal }})
-                    </button>
-                    <template v-if="showMore">
-                        <p class="hint">Diese Treffer passen weniger genau zur Eingabe.</p>
-                        <ul class="device-list" data-testid="search-more-list">
-                            <li v-for="device in result.more" :key="device.id">
-                                <DeviceCard :device="device" />
-                            </li>
-                        </ul>
+                <template v-else>
+                    <p class="hint" role="status" data-testid="search-count">
+                        <template v-if="result.total === 0"
+                            >Keine Ausrüstung passt zu „{{ query.trim() }}“.</template
+                        >
+                        <template v-else-if="result.total === 1">1 Treffer</template>
+                        <template v-else>{{ result.total }} Treffer</template>
+                    </p>
+                    <p v-if="narrow" class="notice notice-info" data-testid="search-narrow">
+                        Mehr als {{ result.hits.length }} Treffer – bitte weiter eingrenzen.
+                    </p>
+                    <ul class="device-list" data-testid="search-hits">
+                        <li v-for="device in result.hits" :key="device.id">
+                            <DeviceCard :device="device" />
+                        </li>
+                    </ul>
+                    <template v-if="result.moreTotal > 0">
+                        <button
+                            class="btn more-button"
+                            type="button"
+                            :aria-expanded="showMore"
+                            data-testid="search-more"
+                            @click="showMore = !showMore"
+                        >
+                            {{
+                                showMore ? 'Weitere Treffer ausblenden' : 'Weitere Treffer anzeigen'
+                            }}
+                            ({{ result.moreTotal }})
+                        </button>
+                        <template v-if="showMore">
+                            <p class="hint">Diese Treffer passen weniger genau zur Eingabe.</p>
+                            <ul class="device-list" data-testid="search-more-list">
+                                <li v-for="device in result.more" :key="device.id">
+                                    <DeviceCard :device="device" />
+                                </li>
+                            </ul>
+                        </template>
                     </template>
                 </template>
-            </template>
-        </section>
+            </section>
 
-        <section v-else class="results" aria-labelledby="recent-heading">
-            <h2 id="recent-heading" class="section-heading">Zuletzt benutzt</h2>
-            <p v-if="recent.length === 0" class="hint">
-                Hier erscheint die Ausrüstung, die Sie zuletzt geöffnet haben.
-            </p>
-            <ul v-else class="device-list" data-testid="recent-list">
-                <li v-for="device in recent" :key="device.id">
-                    <DeviceCard :device="device" :change-time="changeTime(device)" />
-                </li>
-            </ul>
-        </section>
+            <section v-else class="results" aria-labelledby="recent-heading">
+                <h2 id="recent-heading" class="section-heading">Zuletzt benutzt</h2>
+                <p v-if="recent.length === 0" class="hint">
+                    Hier erscheint die Ausrüstung, die Sie zuletzt geöffnet haben.
+                </p>
+                <ul v-else class="device-list" data-testid="recent-list">
+                    <li v-for="device in recent" :key="device.id">
+                        <DeviceCard :device="device" :change-time="changeTime(device)" />
+                    </li>
+                </ul>
+            </section>
+        </template>
     </template>
 </template>
 
@@ -419,7 +460,8 @@ function retry(): void {
     flex-direction: column;
 }
 
-.scan-button {
+.scan-button,
+.swap-button {
     width: 100%;
 }
 
