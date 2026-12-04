@@ -78,6 +78,7 @@ final class TenantRoutePermissionsTest extends AuthTestCase
         'POST api/v1/users/{id}/unlock' => ['admin', 'users:write'],
         'POST api/v1/users/{id}/role' => ['admin', 'users:write'],
         'POST api/v1/users/{id}/display-name' => ['admin', 'users:write'],
+        'POST api/v1/users/{id}/releases' => ['admin', 'users:write'],
         // Neu seit Schritt M1 (Claude-Zugang); F12 (nur die Rolle Admin) prüft UserAdministration.
         'POST api/v1/users/{id}/claude-access' => ['admin', 'users:write'],
         'POST api/v1/users/{id}/claude-connections/end' => ['admin', 'users:write'],
@@ -89,6 +90,7 @@ final class TenantRoutePermissionsTest extends AuthTestCase
         'POST api/v1/device-types/{id}/deactivate' => ['admin', 'device_types:write'],
         'POST api/v1/device-types/{id}/activate' => ['admin', 'device_types:write'],
         'POST api/v1/device-types/{id}/single-use' => ['admin', 'device_types:write'],
+        'POST api/v1/device-types/{id}/personal' => ['admin', 'device_types:write'],
         'POST api/v1/device-types/{id}/specs' => ['admin', 'device_types:write'],
         'POST api/v1/device-types/{id}/specs/{spec}' => ['admin', 'device_types:write'],
         'GET api/v1/locations' => ['authenticated', 'locations:read | search:read | devices:read'],
@@ -116,7 +118,7 @@ final class TenantRoutePermissionsTest extends AuthTestCase
         'GET api/v1/devices/{id}' => ['authenticated', 'search:read | devices:read'],
         'POST api/v1/devices/{id}/fields' => ['admin', 'device.edit | device.code; Felder: scan_code → device.code, identifier → device.edit,'
             . ' device_type_id → device.edit, spec_id → device.edit, serial_number → device.edit, manufacturer → device.edit, model → device.edit,'
-            . ' procured_on → device.edit, note → device.edit'],
+            . ' procured_on → device.edit, note → device.edit, assigned_to_id → device.edit'],
         'POST api/v1/devices/{id}/inspection-due' => ['admin', 'due:write'],
         'GET api/v1/loans' => ['admin', 'loans:read'],
         'POST api/v1/loans' => ['admin', 'loans:write'],
@@ -128,6 +130,8 @@ final class TenantRoutePermissionsTest extends AuthTestCase
         'POST api/v1/maintenance/to-workshop' => ['admin', 'maintenance:write'],
         'POST api/v1/maintenance/back' => ['admin', 'maintenance:write'],
         'POST api/v1/devices/{id}/used' => ['admin', 'device.used'],
+        'POST api/v1/devices/{id}/assign-self' => ['admin', 'device.assign_self'],
+        'GET api/v1/assignments' => ['admin', 'devices:read'],
         'POST api/v1/devices/swap' => ['admin', 'device.swap'],
         'POST api/v1/devices/{id}/state' => ['authenticated', 'book.move | book.status; Felder: location_id → book.move, status → book.status'],
         'POST api/v1/devices/{id}/retire' => ['admin', 'device.retire'],

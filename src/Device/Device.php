@@ -42,6 +42,12 @@ final readonly class Device
         /** Spezifikation des Typs (Maskenverwaltung); null = keine */
         public ?int $specId = null,
         public ?string $specName = null,
+        /** Konto, dem die Ausrüstung zugeordnet ist (Maskenverwaltung, M3); null = niemandem */
+        public ?int $assignedToId = null,
+        /** dessen Anzeigename (anonymisiert „Gelöschter Benutzer #ID“) */
+        public ?string $assignedToName = null,
+        /** Der Gerätetyp ist persönlich zuordenbar (Maskenverwaltung, M3) */
+        public bool $deviceTypePersonal = false,
     ) {
     }
 
@@ -75,6 +81,7 @@ final readonly class Device
             DeviceField::Model => $this->model,
             DeviceField::ProcuredOn => $this->procuredOn?->value,
             DeviceField::Note => $this->note,
+            DeviceField::AssignedTo => $this->assignedToName,
         };
     }
 }

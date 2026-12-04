@@ -2877,6 +2877,18 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   `RoleJson`/Katalog/`RoleFields`/`auth/me`): `POST devices/{id}/state` und `devices/bulk/state` lehnen
   Einmalgeräte ab (`SingleUseGuard`, 403 `restricted_action`; in der Sammelaktion je Eintrag als Fehler),
   die Rolle Admin hat nie eine. Tests `DeviceUsedTest`, `RoleApiTest`.
+- Freigaben und Zuordnung Ausrüstung → Person (seit 04.12.2026, Maskenverwaltung M3, Anmerkung Phil; Migrationen 0071
+  `fe_device_types.personal`, 0072 `fe_devices.assigned_to` (UNIQUE je Konto und Typ, nie bei ausgesonderter), 0073
+  `fe_user_spec_releases`): Typ „persönlich zuordenbar“ über `POST device-types/{id}/personal`; Aktion `device.assign_self`
+  („Mir zuordnen“, `POST devices/{id}/assign-self`, `DeviceAssignSelfHandler`, `DeviceRepository::assignSelf`): nur
+  einsatzbereite, nicht zugeordnete Ausrüstung eines persönlichen Typs, bei Spezifikation „nur mit Freigabe“ nur mit
+  Freigabe des Kontos (auch Admin); die bisherige desselben Typs wird „benutzt“ gemeldet (Sammelstelle für Benutztes,
+  Sollbestand ungeprüft). Admin setzt `assigned_to_id` über `POST devices/{id}/fields` (`device.edit`, ohne
+  Freigabe-Prüfung; eine bisherige desselben Typs verliert nur die Zuordnung). Die Zuordnung endet bei benutzt, defekt,
+  Verleih, Aussondern und Typwechsel (`applyState`, `updateFields`, CSV-Import), immer mit `field_changed` Feld
+  `assigned_to`. Freigaben `POST users/{id}/releases {spec_ids}` (`SpecReleaseRepository`, `users` Ändern, `UserJson.releases`);
+  Übersicht `GET assignments` (`AssignmentListHandler`, `devices` Ansehen). JSON `assigned_to {id, name}|null` und
+  `device_type.personal`. Kein Claude-Werkzeug, keine CSV-Spalte. Tests `DeviceAssignmentTest`.
 - Einschränkung „Darf „in Wartung“ nicht setzen“ (seit 04.12.2026, Maskenverwaltung, M2, Anmerkung Phil; Migration 0070
   `fe_roles.restrict_no_maintenance`, CHECK: nie bei Admin): `Restriction::NoMaintenance` (`no_maintenance`, im Katalog,
   in `RoleJson`/`RoleFields`/`auth/me`; `Restriction::fromFlags`). `NoMaintenanceGuard` lehnt den Status „in Wartung“ ab

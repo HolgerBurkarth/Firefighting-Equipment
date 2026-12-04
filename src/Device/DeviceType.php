@@ -24,6 +24,8 @@ final readonly class DeviceType
         public bool $singleUse = false,
         /** @var list<DeviceSpec> Spezifikationen samt deaktivierten, nach Name (Maskenverwaltung) */
         public array $specs = [],
+        /** Persönlich zuordenbar: Ausrüstung lässt sich einem Konto zuordnen (Maskenverwaltung, M3) */
+        public bool $personal = false,
     ) {
     }
 

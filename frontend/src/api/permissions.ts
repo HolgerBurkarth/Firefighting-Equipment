@@ -30,6 +30,7 @@ export type PermissionAction =
     | 'device.used'
     | 'device.swap'
     | 'stock.override'
+    | 'device.assign_self'
     | 'device.create'
     | 'device.edit'
     | 'device.retire'
@@ -68,6 +69,7 @@ export const PERMISSION_ACTIONS: readonly PermissionAction[] = [
     'device.used',
     'device.swap',
     'stock.override',
+    'device.assign_self',
     'device.create',
     'device.edit',
     'device.retire',

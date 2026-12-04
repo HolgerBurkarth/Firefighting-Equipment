@@ -23,6 +23,7 @@ final class DeviceTypeJson
             'name' => $type->name->value,
             'active' => $type->active,
             'single_use' => $type->singleUse,
+            'personal' => $type->personal,
             'specs' => array_map(static fn (DeviceSpec $s): array => [
                 'id' => $s->id,
                 'name' => $s->name->value,

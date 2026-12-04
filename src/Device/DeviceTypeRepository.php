@@ -107,6 +107,21 @@ final readonly class DeviceTypeRepository
     }
 
     /**
+     * Markiert den Typ als persönlich zuordenbar (true) oder nicht (false); wiederholbar (Maskenverwaltung, M3).
+     * Ausschalten beendet keine bestehende Zuordnung (der Admin entfernt sie bei Bedarf).
+     *
+     * @throws DeviceTypeNotFoundException
+     */
+    public function setPersonal(Tenant $tenant, int $id, bool $personal): DeviceType
+    {
+        $this->pdo->prepare(
+            'UPDATE fe_device_types SET personal = ?, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ? AND personal <> ?',
+        )->execute([(int) $personal, $id, $tenant->id, (int) $personal]);
+
+        return $this->find($tenant, $id) ?? throw DeviceTypeNotFoundException::forId($id);
+    }
+
+    /**
      * Legt eine Spezifikation des Typs an (Maskenverwaltung); auch an einem deaktivierten Typ.
      *
      * @throws DeviceTypeNotFoundException
@@ -179,7 +194,7 @@ final readonly class DeviceTypeRepository
         [$visible, $visibleParams] = $this->visibility->sql('d');
         [$types, $typeParams] = $this->visibility->deviceTypeSql('t.id');
         $stmt = $this->pdo->prepare(
-            'SELECT t.id, t.name, t.active, t.single_use, t.created_at, t.updated_at, COALESCE(c.devices, 0) AS devices'
+            'SELECT t.id, t.name, t.active, t.single_use, t.personal, t.created_at, t.updated_at, COALESCE(c.devices, 0) AS devices'
             . ' FROM fe_device_types t LEFT JOIN ('
             . "SELECT d.device_type_id, COUNT(*) AS devices FROM fe_devices d WHERE d.tenant_id = ? AND d.status <> 'retired'" . $visible
             . ' GROUP BY d.device_type_id'
@@ -202,6 +217,7 @@ final readonly class DeviceTypeRepository
                 self::utc((string) $row['updated_at']),
                 (int) $row['single_use'] === 1,
                 $specs[(int) $row['id']] ?? [],
+                (int) $row['personal'] === 1,
             ),
             $rows,
         );

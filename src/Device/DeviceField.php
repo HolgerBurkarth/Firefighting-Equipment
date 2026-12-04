@@ -21,6 +21,8 @@ enum DeviceField: string
     case Model = 'model';
     case ProcuredOn = 'procured_on';
     case Note = 'note';
+    /** Zuordnung an ein Konto (Maskenverwaltung, M3); im Body assigned_to_id, in der Historie der Name */
+    case AssignedTo = 'assigned_to';
 
     /**
      * Feld im JSON-Body (beim Gerätetyp die ID).
@@ -30,6 +32,7 @@ enum DeviceField: string
         return match ($this) {
             self::DeviceType => 'device_type_id',
             self::Spec => 'spec_id',
+            self::AssignedTo => 'assigned_to_id',
             default => $this->value,
         };
     }
@@ -49,6 +52,7 @@ enum DeviceField: string
             self::Model => 'Modell',
             self::ProcuredOn => 'Beschaffungsdatum',
             self::Note => 'Notiz',
+            self::AssignedTo => 'Zugeordnet an',
         };
     }
 
@@ -67,6 +71,7 @@ enum DeviceField: string
             self::Model => 'Das Modell',
             self::ProcuredOn => 'Das Beschaffungsdatum',
             self::Note => 'Die Notiz',
+            self::AssignedTo => 'Die Zuordnung',
         };
     }
 }

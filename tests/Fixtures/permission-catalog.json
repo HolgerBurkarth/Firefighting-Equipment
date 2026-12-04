@@ -187,6 +187,15 @@
                         "level": "read"
                     },
                     "with_filter": true
+                },
+                {
+                    "key": "device.assign_self",
+                    "label": "Mir zuordnen",
+                    "requires": {
+                        "area": "search",
+                        "level": "read"
+                    },
+                    "with_filter": true
                 }
             ]
         },

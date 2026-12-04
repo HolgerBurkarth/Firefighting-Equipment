@@ -8,6 +8,36 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-04 – „Freigaben und Zuordnung (Maskenverwaltung, M3)“
+
+Anmerkung Phil (Immendingen, 04.12.2026), Plan `docs/PLAN-MASKEN.md`, Entscheidungen Holger F2–F4. Nur Erweiterungen;
+`ClientApi` unverändert:
+
+- Migrationen 0071 `fe_device_types.personal` (Standard 0), 0072 `fe_devices.assigned_to` (Konto der Stadt, je Konto und
+  Typ höchstens eine Ausrüstung über UNIQUE `(tenant_id, assigned_to, device_type_id)`, nie bei ausgesonderter), 0073
+  `fe_user_spec_releases` (Freigaben: Konto × Spezifikation).
+- `POST device-types/{id}/personal {personal}` (`device_types` Ändern): Typ „persönlich zuordenbar“; JSON `personal` am
+  Typ und an `device_type` jeder Geräte-Antwort.
+- Jede Geräte-Antwort: `assigned_to {id, name}|null`. `POST devices/{id}/fields` nimmt `assigned_to_id` (Feldregel
+  `device.edit`; `null` = Zuordnung beenden; nur aktive, nicht gesperrte Konten der Stadt, sonst 400; Typ nicht persönlich
+  oder Ausrüstung benutzt/defekt → 409); hatte das Konto schon eine Ausrüstung dieses Typs, endet deren Zuordnung (Standort
+  und Status bleiben). Ein Typwechsel beendet die Zuordnung. Verlauf: `field_changed` mit Feld `assigned_to`
+  („Zugeordnet an“, Werte = Namen).
+- Neue Aktion `device.assign_self` („Mir zuordnen“, Gruppe Buchen, braucht `search` Ansehen; im Katalog):
+  `POST devices/{id}/assign-self {version, comment?}` → `{device, previous}`. Nur einsatzbereite, nicht zugeordnete
+  Ausrüstung eines persönlichen Typs, bei einer Spezifikation „nur mit Freigabe“ nur mit Freigabe (auch für Admins), sonst
+  409 `rule_violation`. Die bisherige Ausrüstung desselben Typs des Kontos wird „benutzt“ gemeldet und kommt in die
+  Sammelstelle für Benutztes (sonst bleibt der Standort); `previous` ist ihr Stand. Sollbestand wird dabei nicht geprüft.
+- Die Zuordnung endet automatisch bei Status benutzt oder defekt, beim Verleih und beim Aussondern (auch im CSV-Import
+  bei „defekt“ oder Typwechsel), jeweils mit eigenem Eintrag `field_changed`.
+- `POST users/{id}/releases {spec_ids}` (`users` Ändern) ersetzt die Freigaben eines Kontos (nur Spezifikationen der
+  Stadt mit „nur mit Freigabe“, sonst 400; höchstens 100); `UserJson` hat `releases` (IDs).
+- `GET assignments[?device_type_id&spec_id]` (`devices` Ansehen): `{devices, device_types}` = zugeordnete, sichtbare
+  Ausrüstung (wie `GET devices`, nach Konto und Nummer) und die persönlichen Typen mit Spezifikationen.
+- Claude bekommt kein Werkzeug dafür; keine CSV-Spalte.
+- Tests: `DeviceAssignmentTest`, `TenantRoutePermissionsTest`, angepasste Feldlisten (`DeviceCreateTest`,
+  `DeviceListTest`, `InspectionDueTest`, `DeviceTypeEndpointsTest`, `UserAdministrationTest`, `RoleApiTest`).
+
 ## 2026-12-04 – „Einschränkung „Darf „in Wartung“ nicht setzen“ (Maskenverwaltung, M2b)“
 
 - Was: Neue Einschränkung einer Rolle `no_maintenance` (Migration 0070 `fe_roles.restrict_no_maintenance`, Standard 0,

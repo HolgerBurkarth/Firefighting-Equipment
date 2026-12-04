@@ -6,6 +6,7 @@ namespace FirefightingEquipment\Device\Import;
 
 use FirefightingEquipment\Device\DeviceEventWriter;
 use FirefightingEquipment\Device\DeviceField;
+use FirefightingEquipment\Device\DeviceStatus;
 use FirefightingEquipment\Device\EventChannel;
 use FirefightingEquipment\Tenant\Tenant;
 
@@ -126,6 +127,12 @@ final readonly class DeviceImport
                 $set[] = 'status = ?';
                 $params[] = $row->status->value;
             }
+            // Defekt oder anderer Typ beendet eine Zuordnung (Maskenverwaltung, M3; wie DeviceRepository).
+            $endsAssignment = $device->assignedToId !== null
+                && ($row->status === DeviceStatus::Defective || isset($row->fieldChanges[DeviceField::DeviceType->value]));
+            if ($endsAssignment) {
+                $set[] = 'assigned_to = NULL';
+            }
             if ($row->locationId !== null || $row->status !== null) {
                 // vor version = version + 1 (siehe DeviceRepository::applyState)
                 $set[] = 'state_changed_at = UTC_TIMESTAMP(), state_version = version + 1';
@@ -138,6 +145,9 @@ final readonly class DeviceImport
                     [$old, $new] = $row->fieldChanges[$field->value];
                     $events->fieldChanged($tenant, $device->id, $userId, $field, $old, $new, $comment);
                 }
+            }
+            if ($endsAssignment) {
+                $events->fieldChanged($tenant, $device->id, $userId, DeviceField::AssignedTo, $device->assignedToName, null, $comment);
             }
             if ($row->dueChanged) {
                 $events->dueChanged($tenant, $device->id, $userId, $device->nextInspectionDue, $row->due, $comment);

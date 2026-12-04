@@ -86,7 +86,7 @@ final class DeviceFields
                 DeviceField::Identifier => DeviceIdentifier::fromString($context->stringField($field->bodyKey())),
                 DeviceField::ScanCode => ScanCode::fromString($context->optionalStringField($field->bodyKey())),
                 DeviceField::DeviceType => $context->intField($field->bodyKey(), 1, self::MAX_ID),
-                DeviceField::Spec => $context->optionalIntField($field->bodyKey(), 1, self::MAX_ID),
+                DeviceField::Spec, DeviceField::AssignedTo => $context->optionalIntField($field->bodyKey(), 1, self::MAX_ID),
                 DeviceField::ProcuredOn => self::date($context, $field->bodyKey(), $field->subject()),
                 default => DeviceText::field($context->optionalStringField($field->bodyKey()), $field),
             };

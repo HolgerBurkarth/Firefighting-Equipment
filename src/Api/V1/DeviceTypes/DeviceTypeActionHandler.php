@@ -40,6 +40,7 @@ final readonly class DeviceTypeActionHandler implements RequestHandler
                 DeviceTypeAction::Deactivate => $types->setActive($tenant, $context->param('id'), false),
                 DeviceTypeAction::Activate => $types->setActive($tenant, $context->param('id'), true),
                 DeviceTypeAction::SetSingleUse => $types->setSingleUse($tenant, $context->param('id'), $context->boolField('single_use')),
+                DeviceTypeAction::SetPersonal => $types->setPersonal($tenant, $context->param('id'), $context->boolField('personal')),
                 DeviceTypeAction::CreateSpec => $types->createSpec(
                     $tenant,
                     $context->param('id'),

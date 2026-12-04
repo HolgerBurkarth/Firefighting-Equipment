@@ -19,6 +19,8 @@ enum DeviceTypeAction
     case Activate;
     /** POST api/v1/device-types/{id}/single-use {single_use} (Phase 2, P2.3) */
     case SetSingleUse;
+    /** POST api/v1/device-types/{id}/personal {personal} (Maskenverwaltung, M3) */
+    case SetPersonal;
     /** POST api/v1/device-types/{id}/specs {name, requires_release?} (Maskenverwaltung) */
     case CreateSpec;
     /** POST api/v1/device-types/{id}/specs/{spec} {name?, requires_release?, active?} (Maskenverwaltung) */

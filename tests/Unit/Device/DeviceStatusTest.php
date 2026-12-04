@@ -27,11 +27,11 @@ final class DeviceStatusTest extends TestCase
     public function testFieldsMatchSchemaOfEvents(): void
     {
         self::assertSame(
-            ['identifier', 'scan_code', 'device_type', 'spec', 'serial_number', 'manufacturer', 'model', 'procured_on', 'note'],
+            ['identifier', 'scan_code', 'device_type', 'spec', 'serial_number', 'manufacturer', 'model', 'procured_on', 'note', 'assigned_to'],
             array_map(static fn (DeviceField $f): string => $f->value, DeviceField::cases()),
         );
         self::assertSame(
-            ['Nummer', 'Scan-Code', 'Ausrüstungstyp', 'Spezifikation', 'Seriennummer', 'Hersteller', 'Modell', 'Beschaffungsdatum', 'Notiz'],
+            ['Nummer', 'Scan-Code', 'Ausrüstungstyp', 'Spezifikation', 'Seriennummer', 'Hersteller', 'Modell', 'Beschaffungsdatum', 'Notiz', 'Zugeordnet an'],
             array_map(static fn (DeviceField $f): string => $f->label(), DeviceField::cases()),
         );
         self::assertSame('device_type_id', DeviceField::DeviceType->bodyKey());
