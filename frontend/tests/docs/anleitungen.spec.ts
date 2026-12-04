@@ -652,6 +652,30 @@ const swap: Build = async (page) => {
     };
 };
 
+const bulkSwap: Build = async (page) => {
+    await phone(page);
+    await page.goto('/firefighting/test/suchen');
+    await page.getByTestId('bulk-swap-open').click();
+    const field = page.getByTestId('bulk-swap-code');
+    for (const identifier of ['M12', 'M13']) {
+        await field.fill(identifier);
+        await field.press('Enter');
+        await expect(field).toHaveValue('');
+    }
+    await page.getByTestId('bulk-swap-state-used').click();
+    await expect(page.getByTestId('bulk-swap-submit')).toBeEnabled();
+    return {
+        title: 'Mehrere auf einmal tauschen',
+        text: 'Nach Einsatz oder Übung tauschen Sie viele Ausrüstungen in einem Zug: Auf „Suchen“ tippen Sie auf „Tauschen (mehrere Ausrüstungen)“ und erfassen per Nummer oder Kamera die Ausrüstung vom Fahrzeug und ihren Ersatz aus dem Lager, in beliebiger Reihenfolge. Die App bildet Paare aus gleichem Typ und gleicher Spezifikation (eine gelbe Maske nur gegen eine gelbe). Was nicht passt, steht unter „Nicht tauschbar“ oder „Ohne passenden Partner“. Wählen Sie den Zustand für alle alten und tippen Sie auf „Jetzt tauschen“. Ist eine Maske einer Person zugeordnet, geht die Zuordnung auf den Ersatz über; die App nennt die Person.',
+        shot: await shoot(page, [
+            { target: field, label: 'Nummer oder Code' },
+            { target: page.getByTestId('bulk-swap-pair').first(), label: 'Paar' },
+            { target: page.getByTestId('bulk-swap-state-used'), label: 'Zustand für alle' },
+            { target: page.getByTestId('bulk-swap-submit'), label: 'Jetzt tauschen' },
+        ]),
+    };
+};
+
 const offline: Build = async (page) => {
     await phone(page);
     await page.goto('/firefighting/test/suchen');
@@ -1202,7 +1226,7 @@ const GUIDES: readonly GuideSpec[] = [
             'Benutzt melden und tauschen',
             'Auch ohne Netz arbeiten',
         ],
-        steps: [account, login, search, rebook, used, swap, offline, terms, profile],
+        steps: [account, login, search, rebook, used, swap, bulkSwap, offline, terms, profile],
     },
     {
         role: 'keeper',
@@ -1224,6 +1248,7 @@ const GUIDES: readonly GuideSpec[] = [
             rebook,
             usedKeeper,
             swap,
+            bulkSwap,
             offline,
             dashboard,
             deviceList,
@@ -1259,7 +1284,7 @@ const GUIDES: readonly GuideSpec[] = [
             {
                 title: 'Am Handy buchen',
                 intro: 'Für Geräteträger und alle, die Ausrüstung bewegen: suchen, umbuchen, benutzt melden und tauschen, auch ohne Netz.',
-                steps: [search, rebook, usedKeeper, swap, offline, terms],
+                steps: [search, rebook, usedKeeper, swap, bulkSwap, offline, terms],
             },
             {
                 title: 'Ausrüstung verwalten',

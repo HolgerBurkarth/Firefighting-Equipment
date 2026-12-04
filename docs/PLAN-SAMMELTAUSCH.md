@@ -1,6 +1,6 @@
 # Plan: Sammeltausch auf „Suchen“ (Wunsch Holger, 04.12.2026)
 
-Stand: Entscheidungen Holger 04.12.2026 (siehe unten), Umsetzung läuft.
+Stand: Entscheidungen Holger 04.12.2026 (siehe unten), umgesetzt 04.12.2026 (Backend, App, Einzeltausch, Anleitungen).
 
 ## Wunsch
 Auf „Suchen“ ein Knopf „Tauschen“. Er öffnet eine eigene Eingabe, in der beliebig viele Ausrüstungen per Scan
