@@ -222,3 +222,13 @@ Punkte nach `docs/usability/BENUTZERTEST-2026-11.md`.
 - Nicht live prüfbar: Kamera-Scan (QR-Code und GS1-DataMatrix nur im Browser-Test geprüft), Handy.
 - ☐ Offen für Holger: am Handy mehrere Masken per Kamera sammeln und außer Haus verleihen; „M92“ tippen und sofort Enter (wird sie aufgenommen?); Rückgabe über den Aushang für außer Haus verliehene Ausrüstung.
 - Zurückgesetzt: M91 und M92 einsatzbereit im Lager Gerätehaus, nichts verliehen. Standort „Außer Haus“ und Grund „Lehrgang“ bleiben (Abläufe der Test-Stadt).
+
+## 04.12.2026: Sammeltausch auf „Suchen“ (Build `a707c85e8c0f`, Test-Stadt, Claude in Chrome)
+
+- ☑ Nach dem Deploy lief zuerst die alte Version (`6a08853aa3b1`), der Knopf fehlte; nach einem Seitenwechsel neue Version, Knopf „Tauschen (mehrere Ausrüstungen)“ da (Update wie vorgesehen).
+- ☑ M90 (HLF 20 / G1), M91 (Lager), M93 (HLF 20), M94 (Lager) und M7 (Atemschutzmaske, Lager) per Nummer + Enter erfasst → Paare M90 ⇄ M91 und M93 ⇄ M94; M7 „Ohne passenden Partner – Keine passende Ausrüstung auf einem Fahrzeug: Atemschutzmaske“, „Jetzt tauschen (2)“ gesperrt mit Satz „Eine Ausrüstung hat noch keinen Partner …“.
+- ☑ M7 entfernt, Zustand „Benutzt“ → Knopf frei; Rückfrage „2 Paare tauschen?“ → Beleg „M90 ⇄ M91 · getauscht“, „M93 ⇄ M94 · getauscht“.
+- ☑ Server: M90 und M93 benutzt in der Kleiderkammer („Getauscht gegen M91“ bzw. „M94“), M91 in HLF 20 / G1 und M94 in HLF 20 einsatzbereit („Als Ersatz für …“).
+- Nicht live geprüft (keine Spezifikation und keine Zuordnung an Live-Testtyp 2; Browser- und PHP-Tests decken es ab): gelb nur gegen gelb, Zuordnung geht über mit Name im Beleg, Offline-Warteschlange, Kamera.
+- ☐ Offen für Holger: am Handy mehrere Masken per Kamera erfassen und tauschen; mit einer gelben Maske und einer zugeordneten Maske prüfen (Person im Beleg).
+- Zurückgesetzt: M90 HLF 20 / G1, M93 HLF 20, M91 und M94 Lager Gerätehaus, alle einsatzbereit (Kommentar „Live-Test zurückgesetzt“).
