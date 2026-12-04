@@ -371,3 +371,41 @@ test.describe('Tauschen: Ersatzliste ist beim Öffnen aktuell', () => {
         await expect(dialog.getByTestId('swap-candidates')).toContainText('Lager');
     });
 });
+
+test.describe('Tauschen: Spezifikation und Zuordnung (04.12.2026)', () => {
+    const YELLOW = { id: 9, name: 'Gelbe Maske' };
+    const ANNA = { id: 3, name: 'Anna Träger' };
+    const OWN = deviceJson(1, { identifier: 'M1', spec: YELLOW, assigned_to: ANNA });
+    const PLAIN = deviceJson(9, {
+        identifier: 'M9',
+        location: { id: 7, name: 'Lager', path: 'Lager' },
+    });
+    const SAME = deviceJson(6, {
+        identifier: 'M6',
+        spec: YELLOW,
+        location: { id: 7, name: 'Lager', path: 'Lager' },
+    });
+
+    test.use({
+        api: {
+            'GET api/v1/auth/me': me(['book.move', 'book.status', 'device.swap']),
+            'GET api/v1/devices': devicesEndpoint([OWN, PLAIN, SAME]),
+            ...deviceDetail(OWN),
+            ...LOCATIONS,
+        },
+    });
+
+    test('nur gleiche Spezifikation, die Person wird genannt', async ({ page }) => {
+        await openFromSearch(page);
+        await page.getByTestId('swap-open').click();
+        const dialog = page.getByTestId('form-dialog');
+        const options = dialog.getByTestId('swap-candidates').getByRole('listitem');
+        await expect(options).toHaveCount(1);
+        await expect(options.first()).toContainText('M6');
+        await dialog.getByRole('radio', { name: /M6/ }).check();
+        await dialog.getByRole('button', { name: 'Benutzt' }).click();
+        await expect(dialog.getByTestId('swap-summary')).toContainText(
+            'Zuordnung geht über: M6 gehört danach Anna Träger.',
+        );
+    });
+});

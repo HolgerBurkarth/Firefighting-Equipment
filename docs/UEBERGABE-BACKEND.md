@@ -8,6 +8,22 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-04 – „Tausch: gleiche Spezifikation, Zuordnung geht über (Backend)“
+
+Sammeltausch auf „Suchen“ (Wunsch Holger, Plan `docs/PLAN-SAMMELTAUSCH.md`). Keine neue Route, keine Migration,
+`ClientApi` unverändert; `POST devices/swap` (auch das Claude-Werkzeug `swap_equipment`) prüft zusätzlich:
+
+- Der Ersatz braucht dieselbe Spezifikation wie die herausgehende Ausrüstung (ohne nur gegen ohne). Sonst online 409
+  `rule_violation` („MA-01 (Maskenbrille) lässt sich nicht durch MA-09 (Standard) ersetzen: Die Spezifikation muss
+  gleich sein.“); offline wird gebucht, mit Hinweis `swap_replacement_moved` (Grund im `detail`).
+- Ist die herausgehende Ausrüstung einer Person zugeordnet und hat der Ersatz denselben Typ, geht die Zuordnung auf den
+  Ersatz über (auch bei Zustand „in Wartung“; Verlauf am Ersatz „Zuordnung von MA-01 übernommen (Tausch).“). Die
+  Antwort nennt sie in `in.assigned_to`.
+- Ein Ersatz, der einer anderen Person zugeordnet ist, wird online mit 409 abgelehnt (offline ohne Übergabe, mit Hinweis).
+- Tests: `DeviceAssignmentTest` (`testSwapNeedsTheSameSpec`, `testOfflineSwapWithOtherSpecIsBookedWithANotice`,
+  `testSwapHandsTheAssignmentToTheReplacement`, `testReplacementOfAnotherPersonIsRejected`). CLAUDE.md: „Standorte und
+  Geräte“, Prüfung gegen den Sollbestand und Tausch.
+
 ## 2026-12-04 – „Verleih außer Haus und verliehen (Backend)“
 
 Wunsch Phil (Immendingen, 04.12.2026), Plan `docs/PLAN-VERLEIH-AUSSER-HAUS.md`, Entscheidungen Holger. Nur Erweiterungen;

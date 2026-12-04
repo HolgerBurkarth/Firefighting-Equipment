@@ -233,6 +233,8 @@ export class BookingQueue {
     private writable = true;
     private generation = 0;
     private writes = Promise.resolve();
+    /** Laden der Warteschlange des aktuellen Kontos (`use`); `add` wartet darauf. */
+    private loading: Promise<void> = Promise.resolve();
 
     constructor(private readonly options: BookingQueueOptions) {}
 
@@ -267,8 +269,15 @@ export class BookingQueue {
         this.current.value = { key, bookings: [], sending: false };
         this.writable = true;
         if (key === null) {
+            this.loading = Promise.resolve();
             return;
         }
+        const loading = this.load(key, generation);
+        this.loading = loading.catch(() => undefined);
+        await loading;
+    }
+
+    private async load(key: string, generation: number): Promise<void> {
         const stored = await this.options.db.get('queue', key);
         if (generation !== this.generation) {
             return;
@@ -323,6 +332,13 @@ export class BookingQueue {
      * nur einmal in der Liste (erneutes Speichern derselben Buchung).
      */
     async add(booking: Omit<QueuedBooking, 'state'>): Promise<boolean> {
+        // Erst die gespeicherte Warteschlange abwarten: sonst überschriebe sie die neue Buchung im Speicher,
+        // und das Schreiben enthielte nur die neue (gefunden in Firefox, Sammeltausch offline).
+        const key = this.current.value.key;
+        await this.loading;
+        if (key !== this.current.value.key) {
+            return false;
+        }
         if (this.current.value.key === null || !this.writable) {
             return false;
         }

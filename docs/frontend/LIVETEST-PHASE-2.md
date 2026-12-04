@@ -207,3 +207,18 @@ Punkte nach `docs/usability/BENUTZERTEST-2026-11.md`.
 - ☐ Offen für Holger: mehrere Etiketten nacheinander mit der Handy-Kamera scannen (Verleihen und Rückgabe); Rückgabe mehrerer Teile am Handy; Werkstatt-Hinweis am Handy beim Umbuchen.
 - Zurückgesetzt: M90 einsatzbereit in HLF 20 / G1 (Verleih damit beendet), Aushang Ippingen abgeschaltet, nichts verliehen, nichts in der Rückgabe; M91 unverändert.
 - Nachtrag (Build `d52cac3d0422`): ☑ Verleihen, „95“ + Enter → M95 direkt in der Liste; „9“ + Enter → „3 Ausrüstungen passen zu „9“ – bitte unten antippen.“ mit den Vorschlägen. Fenster abgebrochen, nichts verliehen. Rückgabeseite mit Teilnummer nur im Browser-Test geprüft (ohne Aushang).
+
+## 04.12.2026: Verleih außer Haus und „Unterwegs“ (Build `6a08853aa3b1`, Test-Stadt, Claude in Chrome)
+
+- ☑ Standort „Außer Haus“ (Extern) angelegt, im Fenster „Bearbeiten“ Aufgabe „Ausgeliehen an“ mit Haken „für Verleih außer Haus“ → Chip „Ausgeliehen an · außer Haus“.
+- ☑ Verleih → „Gründe für „Außer Haus““: „Lehrgang“ angelegt, Meldung „Grund „Lehrgang“ angelegt.“
+- ☑ Verleihen: Frage „Art des Verleihs“, „An einen Standort“ vorgewählt; „Außer Haus“ ohne Grund → „Bitte geben Sie den Grund an (z. B. Lehrgang).“; Knopf „Lehrgang“ setzt den Grund.
+- ☑ M91 und M92 per Nummer + Enter gesammelt und außer Haus verliehen → „2 Ausrüstungen an „Außer Haus“ verliehen.“; „Unterwegs“ zeigt die Gruppe „Außer Haus: Lehrgang“ (2) mit „ausgegeben 04.12.2026 · seit heute“, „keine Frist“, ohne Rot.
+- ☑ `device-summary`: `on_loan` 2, `ready_on_loan` 2; Dashboard „56 von 70“ einsatzbereit (vorher 58), „6 defekt · 6 in Wartung · 2 verliehen“, Kachel „Verliehen 2“.
+- ☑ Ausrüstungsliste: M91 und M92 „einsatzbereit · verliehen“ am Standort „Außer Haus“.
+- ☑ Verlauf M91 und „Letzte Aktivitäten“: „Verliehen“, Lager Gerätehaus → Außer Haus, „Grund: Lehrgang“.
+- ☑ Direkte Umbuchung beider auf Lager Gerätehaus → `on_loan` false, `GET loans` ohne offenen Verleih, `on_loan` der Stadt 0.
+- Beobachtung: Ein Enter direkt nach dem automatisierten Tippen von „M92“ nahm die Nummer nicht auf, das zweite Enter schon (wohl nur die Geschwindigkeit der Automatisierung; von Hand prüfen, Punkt unten).
+- Nicht live prüfbar: Kamera-Scan (QR-Code und GS1-DataMatrix nur im Browser-Test geprüft), Handy.
+- ☐ Offen für Holger: am Handy mehrere Masken per Kamera sammeln und außer Haus verleihen; „M92“ tippen und sofort Enter (wird sie aufgenommen?); Rückgabe über den Aushang für außer Haus verliehene Ausrüstung.
+- Zurückgesetzt: M91 und M92 einsatzbereit im Lager Gerätehaus, nichts verliehen. Standort „Außer Haus“ und Grund „Lehrgang“ bleiben (Abläufe der Test-Stadt).

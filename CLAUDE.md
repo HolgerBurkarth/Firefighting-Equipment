@@ -694,6 +694,20 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   Liste (`setDeviceTypeSingleUse`). Rollen: „3 · Einschränkungen“ im Editor (`catalog.restrictions`).
   Tests `usedReport.spec.ts`, `deviceTypes.spec.ts`, `roles.spec.ts`, Unit `permissions.spec.ts`,
   `bookingQueue.spec.ts`, `devicesApi.spec.ts`, `deviceTypesApi.spec.ts`, `roles.spec.ts`.
+- Sammeltausch (seit 04.12.2026, Wunsch Holger, Plan `docs/PLAN-SAMMELTAUSCH.md`): Auf „Suchen“ unter „Code scannen“
+  der Knopf „Tauschen (mehrere Ausrüstungen)“ (`bulk-swap-open`, nur mit `device.swap`), Ansicht `suchen?tauschen=1`
+  (`BulkSwapPanel`, ersetzt den Inhalt der Seite, Zurück schließt nur sie). Erfassen per Nummer oder Scan-Code (Enter,
+  Vorschläge wie „Verleihen“) oder Kamera (`CodeScanner` mit `continuous`). Gruppen und Paare in `src/data/bulkSwap.ts`
+  (`classifyForSwap`, `planBulkSwap`): „heraus“ = Fahrzeug (Ebene 1 Art Fahrzeug ohne Aufgabe Lager, auch im Fach, Status
+  egal), „Ersatz“ = einsatzbereit, nicht zugeordnet, sonst (Lager, Räume, extern), „nicht tauschbar“ mit Grund
+  (ausgesondert, verliehen, Sammelstelle/Werkstatt/Rückgabe, Einmalgerät bei `single_use_used_only`, unbekannter
+  Standort). Paare nur gleicher Typ und gleiche Spezifikation (ohne nur mit ohne), in der Reihenfolge des Erfassens; kein
+  Umschalten von Hand. „Jetzt tauschen (N)“ erst, wenn keine Ausrüstung ohne Partner bleibt und ein Zustand gewählt ist
+  (einer für alle, ohne Vorauswahl, „in Wartung“ nur mit `mayChooseMaintenance`); Rückfrage `bulkSwapConfirmText`, dann
+  je Paar `swapEquipment` nacheinander („3 von 8 getauscht …“), ohne Verbindung je Paar ein Eintrag `swap` in der
+  Warteschlange wie beim einzelnen Tausch. Geht eine Zuordnung über, nennen Paarzeile (`bulk-swap-person`), Rückfrage
+  und Beleg (`bulk-swap-receipt`) die Person; gescheiterte Paare bleiben mit der Meldung des Servers. Tests Browser
+  `bulkSwap.spec.ts`, Unit `bulkSwap.spec.ts`.
 - Prüffristen (`InspectionsPage`, `prueffristen`, KONZEPT.md Entscheidung 25): Abschnitte
   „Überfällig“ und „In den nächsten 30 Tagen fällig“ (`INSPECTION_WINDOW_DAYS` = 30, per Test gleich
   `InspectionWindow::DEFAULT_DAYS`) mit Anzahl. Im Modus `local` aus der Geräteliste
@@ -3050,7 +3064,9 @@ mehreren `chooseText` und die Vorschläge; öffentlich, höchstens 8 verliehene,
   Sammelstelle für benutzte bzw. defekte Ausrüstung (auch außerhalb des Datenfilters, G4), sonst bleibt der Standort;
   der Ersatz „in“ muss einsatzbereit sein und kommt an den bisherigen Standort von „out“; beide in EINER Transaktion
   (gesperrt in der Reihenfolge der IDs), beide Ereignisse tragen dieselbe `swap_id`; die Prüfung gilt für beide zusammen.
-  Antwort `{out, in, swap_id}`. Frontend: `SwapDialog` (beim Öffnen, auch nach einer Ablehnung, lädt er Ausrüstung und Standorte vom Server neu (`refresh('changed')`), bis dahin „Wird geladen …“ statt eines alten Stands; offline oder bei Fehler gilt die Kopie mit Hinweis `swap-stale` und ihrem Stand; Ersatz suchen, nur passende Typen: der des Geräts bzw. die Typen der verletzten Regel; Vorschläge aus Lagern und Räumen, Lager mit Aufgabe zuerst, nichts vom eigenen Standort; Ausrüstung anderer Fahrzeuge erst hinter „Andere Standorte anzeigen“ mit Warnung, wenn deren Sollbestand unterschritten würde, `swapCandidates` in `src/data/swap.ts`; „Tauschen“ erst 400 ms nach dem Öffnen; Seit 12.11.2026 (U2): Kopf „M5 ersetzen durch …“ (mit gewähltem Ersatz), zuerst „Zustand von M5?" als drei Knöpfe (`aria-pressed`, OHNE Vorauswahl; seit Runde 16 in normaler Knopfhöhe und gewählt in der Farbe des Status wie die Statusknöpfe der Ausrüstungsliste; „Tauschen" erst mit Zustand und Ersatz, solange fehlt ein Satz `swap-missing`, danach `swap-summary` im festen Fuß), Ersatz als ganze Zeilen mit Wartungsdatum; Kommentar), in `DevicePage` der
+  Antwort `{out, in, swap_id}`. Seit 04.12.2026 (Sammeltausch): Der Ersatz braucht dieselbe Spezifikation (ohne nur gegen
+  ohne; online 409, offline Hinweis `swap_replacement_moved`); die Zuordnung an eine Person geht bei gleichem Typ auf den Ersatz
+  über (auch bei „in Wartung“), ein Ersatz einer anderen Person wird abgelehnt (`DeviceAssignmentTest`). App: `swapCandidates` schlägt nur Ersatz mit gleicher Spezifikation und ohne Zuordnung vor, `SwapDialog` nennt die Person im Satz `swap-summary`. Frontend: `SwapDialog` (beim Öffnen, auch nach einer Ablehnung, lädt er Ausrüstung und Standorte vom Server neu (`refresh('changed')`), bis dahin „Wird geladen …“ statt eines alten Stands; offline oder bei Fehler gilt die Kopie mit Hinweis `swap-stale` und ihrem Stand; Ersatz suchen, nur passende Typen: der des Geräts bzw. die Typen der verletzten Regel; Vorschläge aus Lagern und Räumen, Lager mit Aufgabe zuerst, nichts vom eigenen Standort; Ausrüstung anderer Fahrzeuge erst hinter „Andere Standorte anzeigen“ mit Warnung, wenn deren Sollbestand unterschritten würde, `swapCandidates` in `src/data/swap.ts`; „Tauschen“ erst 400 ms nach dem Öffnen; Seit 12.11.2026 (U2): Kopf „M5 ersetzen durch …“ (mit gewähltem Ersatz), zuerst „Zustand von M5?" als drei Knöpfe (`aria-pressed`, OHNE Vorauswahl; seit Runde 16 in normaler Knopfhöhe und gewählt in der Farbe des Status wie die Statusknöpfe der Ausrüstungsliste; „Tauschen" erst mit Zustand und Ersatz, solange fehlt ein Satz `swap-missing`, danach `swap-summary` im festen Fuß), Ersatz als ganze Zeilen mit Wartungsdatum; Kommentar), in `DevicePage` der
   Knopf „Tauschen …“ (`swap-open`, nur online) und bei 409 mit `details.stock` der Kasten `stock-block` mit „Tauschen …“
   und, mit `stock.override`, „Trotzdem buchen …“ (Rückfrage, sendet `confirmed_below_minimum`); `src/data/swap.ts`
   (`parseStockBlock`, `swapCandidates`: einsatzbereit, Typen der verletzten Regel zuerst). Offline (P2.9, Runde 11): `POST devices/swap`

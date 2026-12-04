@@ -89,6 +89,15 @@ describe('Ersatz für einen Tausch', () => {
         expect(ids(swapCandidates(all, out, 'm5').suggested)).toEqual(['M5']);
     });
 
+    it('nur gleiche Spezifikation und keiner anderen Person zugeordnet', () => {
+        const yellow = { id: 9, name: 'gelb' };
+        const withSpec = (entry: DeviceListItem): DeviceListItem => ({ ...entry, spec: yellow });
+        const assigned = { ...device(6, 'M6', 1), assignedTo: { id: 3, name: 'Anna' } };
+        const list = [...all, withSpec(device(7, 'M7', 1)), assigned as DeviceListItem];
+        expect(ids(swapCandidates(list, out, '').suggested)).toEqual(['M3', 'M5']);
+        expect(ids(swapCandidates(list, withSpec(out), '').suggested)).toEqual(['M7']);
+    });
+
     describe('mit Standorten', () => {
         const place = (id: number, kind: 'vehicle' | 'room', task: string | null) =>
             ({ id, name: `S${String(id)}`, kind, task, children: [] }) as unknown as Location;
