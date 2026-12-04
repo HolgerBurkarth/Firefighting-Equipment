@@ -239,4 +239,94 @@ final class DeviceAssignmentTest extends DeviceApiTestCase
         self::assertSame(400, $this->api('GET', 'assignments?spec_id=x')->statusCode());
         self::assertSame(403, $this->api('GET', 'assignments', null, $this->user)->statusCode());
     }
+
+    /**
+     * @param array<string, mixed> $extra
+     *
+     * @return \FirefightingEquipment\Http\JsonResponse
+     */
+    private function swap(int $outId, int $inId, array $extra = [])
+    {
+        return $this->api('POST', 'devices/swap', [
+            'out' => ['id' => $outId, 'version' => $this->device($outId)['version']],
+            'in' => ['id' => $inId, 'version' => $this->device($inId)['version']],
+            ...$extra,
+        ]);
+    }
+
+    public function testSwapNeedsTheSameSpec(): void
+    {
+        $out = $this->createViaApi('MA-01', ['location_id' => $this->hlf, 'spec_id' => $this->glasses]);
+        $standard = $this->createViaApi('MA-09', ['location_id' => $this->room, 'spec_id' => $this->standard]);
+        $plain = $this->createViaApi('MA-08', ['location_id' => $this->room]);
+        $glasses = $this->createViaApi('MA-10', ['location_id' => $this->room, 'spec_id' => $this->glasses]);
+
+        $denied = $this->swap($out['id'], $standard['id']);
+        self::assertSame(409, $denied->statusCode());
+        self::assertSame(
+            'MA-01 (Maskenbrille) lässt sich nicht durch MA-09 (Standard) ersetzen: Die Spezifikation muss gleich sein.',
+            self::json($denied)['message'],
+        );
+        self::assertSame(409, $this->swap($out['id'], $plain['id'])->statusCode(), 'ohne Spezifikation passt nicht zu Maskenbrille');
+        self::assertSame(409, $this->swap($plain['id'], $standard['id'])->statusCode(), 'ohne nur gegen ohne');
+
+        $done = $this->swap($out['id'], $glasses['id']);
+        self::assertSame(200, $done->statusCode(), $done->body());
+        self::assertSame($this->hlf, self::json($done)['in']['location']['id']);
+    }
+
+    public function testOfflineSwapWithOtherSpecIsBookedWithANotice(): void
+    {
+        $out = $this->createViaApi('MA-01', ['location_id' => $this->hlf, 'spec_id' => $this->glasses]);
+        $in = $this->createViaApi('MA-09', ['location_id' => $this->room, 'spec_id' => $this->standard]);
+
+        $response = $this->swap($out['id'], $in['id'], [
+            'client_ref' => 'c0c0c0c0-0000-4000-8000-0000000000a1',
+            'occurred_at' => gmdate('Y-m-d\TH:i:s\Z', time() - 60),
+        ]);
+
+        self::assertSame(200, $response->statusCode(), $response->body());
+        self::assertSame($this->hlf, self::json($response)['in']['location']['id'], 'Wirklichkeit gewinnt');
+        $row = $this->pdo()->query('SELECT kind, detail FROM fe_device_notices')->fetch();
+        self::assertSame('swap_replacement_moved', $row['kind']);
+        self::assertStringContainsString('Spezifikation muss gleich sein', (string) $row['detail']);
+    }
+
+    public function testSwapHandsTheAssignmentToTheReplacement(): void
+    {
+        $out = $this->createViaApi('MA-01', ['location_id' => $this->hlf, 'spec_id' => $this->standard]);
+        $in = $this->createViaApi('MA-09', ['location_id' => $this->room, 'spec_id' => $this->standard]);
+        $assigned = $this->api('POST', 'devices/' . $out['id'] . '/fields', ['version' => $out['version'], 'assigned_to_id' => $this->wearerId]);
+        self::assertSame(200, $assigned->statusCode(), $assigned->body());
+
+        $response = $this->swap($out['id'], $in['id'], ['out_status' => 'maintenance']);
+
+        self::assertSame(200, $response->statusCode(), $response->body());
+        $body = self::json($response);
+        self::assertNull($body['out']['assigned_to'], 'auch „in Wartung“ gibt die Zuordnung ab');
+        self::assertSame(['id' => $this->wearerId, 'name' => 'Anna Träger'], $body['in']['assigned_to']);
+        $inEvents = self::json($this->api('GET', 'devices/' . $in['id'] . '/events'))['events'];
+        self::assertSame(['assigned_to', null, 'Anna Träger', 'Zuordnung von MA-01 übernommen (Tausch).'], [
+            $inEvents[0]['field']['name'], $inEvents[0]['field']['old'], $inEvents[0]['field']['new'], $inEvents[0]['comment'],
+        ]);
+        $outEvents = self::json($this->api('GET', 'devices/' . $out['id'] . '/events'))['events'];
+        self::assertContains('assigned_to', array_map(static fn (array $e): ?string => $e['field']['name'] ?? null, $outEvents));
+
+        // Zurücktauschen (benutzt): die Zuordnung wandert wieder mit.
+        $back = $this->swap($in['id'], $out['id'], ['out_status' => 'used']);
+        self::assertSame(409, $back->statusCode(), 'MA-01 ist in Wartung, kein Ersatz');
+    }
+
+    public function testReplacementOfAnotherPersonIsRejected(): void
+    {
+        $out = $this->createViaApi('MA-01', ['location_id' => $this->hlf]);
+        $in = $this->createViaApi('MA-09', ['location_id' => $this->room]);
+        $assigned = $this->api('POST', 'devices/' . $in['id'] . '/fields', ['version' => $in['version'], 'assigned_to_id' => $this->wearerId]);
+        self::assertSame(200, $assigned->statusCode(), $assigned->body());
+
+        $denied = $this->swap($out['id'], $in['id']);
+
+        self::assertSame(409, $denied->statusCode());
+        self::assertSame('MA-09 ist Anna Träger zugeordnet und kann nicht als Ersatz dienen.', self::json($denied)['message']);
+    }
 }

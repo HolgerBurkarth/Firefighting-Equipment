@@ -672,7 +672,9 @@ final readonly class DeviceRepository
     /**
      * Tausch (P2.8): $out geht heraus (Ziel und Status laut $outChange), $in kommt an dessen bisherigen
      * Standort. Beides oder nichts in EINER Transaktion; beide Buchungen tragen dieselbe Kennung
-     * (fe_device_events.swap_id). Der Ersatz muss einsatzbereit sein. Der Sollbestand wird über beide
+     * (fe_device_events.swap_id). Der Ersatz muss einsatzbereit sein und dieselbe Spezifikation haben (ohne nur
+     * gegen ohne); eine Zuordnung an eine Person geht auf den Ersatz über (gleicher Typ, 04.12.2026), ein Ersatz,
+     * der einer anderen Person zugeordnet ist, wird abgelehnt. Der Sollbestand wird über beide
      * Buchungen zusammen geprüft (der Ersatz gleicht das Herausgehende aus), $stock wie bei book().
      *
      * Offline (P2.9, $booking mit Aktionszeit): „Wirklichkeit gewinnt“. Keine Versionsprüfung, der Tausch wird
@@ -714,6 +716,26 @@ final readonly class DeviceRepository
                 }
             }
             $replacementProblem = null;
+            // Spezifikation (Sammeltausch, 04.12.2026): eine gelbe Maske nur gegen eine gelbe (genau dieselbe
+            // Spezifikation; ohne nur gegen ohne). Offline wird trotzdem gebucht, mit Hinweis.
+            $specProblem = self::specMismatch($out, $in);
+            if ($specProblem !== null) {
+                if (!$offline) {
+                    throw DeviceRuleViolationException::because($specProblem);
+                }
+                $replacementProblem = rtrim($specProblem, '.');
+            }
+            // Zuordnung an eine Person geht auf den Ersatz über (F5), nur bei gleichem Typ. Ein Ersatz, der einer
+            // anderen Person zugeordnet ist, taugt nicht (online 409, offline ohne Übergabe mit Hinweis).
+            $transfer = $out->assignedToId !== null && $in->deviceTypeId === $out->deviceTypeId ? $out->assignedToId : null;
+            if ($in->assignedToId !== null && $in->assignedToId !== $transfer) {
+                $text = sprintf('%s ist %s zugeordnet und kann nicht als Ersatz dienen.', $in->identifier->value, (string) $in->assignedToName);
+                if (!$offline) {
+                    throw DeviceRuleViolationException::because($text);
+                }
+                $replacementProblem ??= rtrim($text, '.');
+                $transfer = null;
+            }
             if ($in->status !== DeviceStatus::Ready) {
                 if (!$offline) {
                     throw DeviceRuleViolationException::because(sprintf('%s ist nicht einsatzbereit und kann nicht als Ersatz dienen.', $in->identifier->value));
@@ -751,11 +773,22 @@ final readonly class DeviceRepository
             $occurredAt = $booking?->occurredAt;
             $outEvent = null;
             $inEvent = null;
+            $outFields = $transfer !== null && $outStatus !== DeviceStatus::Used && $outStatus !== DeviceStatus::Defective
+                ? [DeviceField::AssignedTo->value => [$out->assignedToName, null, null]]
+                : [];
             if ($outLocation !== $out->locationId || $outStatus !== $out->status) {
-                $outEvent = $this->applyState($tenant, $userId, $out, $outLocation, $outStatus, [], $comment, $occurredAt, swapId: $swapId);
+                $outEvent = $this->applyState($tenant, $userId, $out, $outLocation, $outStatus, $outFields, $comment, $occurredAt, swapId: $swapId);
+            } elseif ($outFields !== []) {
+                $this->endAssignment($tenant, $userId, $out, $comment);
             }
             if ($inLocation !== $in->locationId) {
                 $inEvent = $this->applyState($tenant, $userId, $in, $inLocation, $in->status, [], $comment, $occurredAt, swapId: $swapId);
+            }
+            if ($transfer !== null && $in->assignedToId !== $transfer) {
+                $this->pdo->prepare('UPDATE fe_devices SET assigned_to = ?, version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
+                    ->execute([$transfer, $in->id, $tenant->id]);
+                new DeviceEventWriter($this->pdo, recorder: $this->recorder, channel: $this->channel)
+                    ->fieldChanged($tenant, $in->id, $userId, DeviceField::AssignedTo, null, $out->assignedToName, sprintf('Zuordnung von %s übernommen (Tausch).', $out->identifier->value));
             }
             $eventId = $outEvent ?? $inEvent;
             if ($booking?->clientRef === null || $before === null) {
@@ -789,6 +822,24 @@ final readonly class DeviceRepository
         [$out, $in] = $this->swapPair($tenant, $outId, $inId);
 
         return [$out, $in, $swapId, $ids[0], $ids[1]];
+    }
+
+    /**
+     * Passt der Ersatz zur Spezifikation der herausgehenden Ausrüstung? null = ja, sonst die Meldung.
+     */
+    private static function specMismatch(Device $out, Device $in): ?string
+    {
+        if ($out->specId === $in->specId) {
+            return null;
+        }
+
+        return sprintf(
+            '%s (%s) lässt sich nicht durch %s (%s) ersetzen: Die Spezifikation muss gleich sein.',
+            $out->identifier->value,
+            $out->specName ?? 'ohne Spezifikation',
+            $in->identifier->value,
+            $in->specName ?? 'ohne Spezifikation',
+        );
     }
 
     /**
