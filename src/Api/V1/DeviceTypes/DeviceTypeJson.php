@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FirefightingEquipment\Api\V1\DeviceTypes;
 
 use FirefightingEquipment\Api\V1\Auth\AuthJson;
+use FirefightingEquipment\Device\DeviceSpec;
 use FirefightingEquipment\Device\DeviceType;
 
 /**
@@ -22,6 +23,12 @@ final class DeviceTypeJson
             'name' => $type->name->value,
             'active' => $type->active,
             'single_use' => $type->singleUse,
+            'specs' => array_map(static fn (DeviceSpec $s): array => [
+                'id' => $s->id,
+                'name' => $s->name->value,
+                'requires_release' => $s->requiresRelease,
+                'active' => $s->active,
+            ], $type->specs),
             'device_count' => $type->deviceCount,
             'created_at' => AuthJson::time($type->createdAt),
             'updated_at' => AuthJson::time($type->updatedAt),

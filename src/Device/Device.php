@@ -39,6 +39,9 @@ final readonly class Device
         public ?int $stateVersion = null,
         /** Der Gerätetyp ist ein Einmalgerät (Phase 2, P2.3) */
         public bool $deviceTypeSingleUse = false,
+        /** Spezifikation des Typs (Maskenverwaltung); null = keine */
+        public ?int $specId = null,
+        public ?string $specName = null,
     ) {
     }
 
@@ -66,6 +69,7 @@ final readonly class Device
             DeviceField::Identifier => $this->identifier->value,
             DeviceField::ScanCode => $this->scanCode?->value,
             DeviceField::DeviceType => $this->deviceTypeName,
+            DeviceField::Spec => $this->specName,
             DeviceField::SerialNumber => $this->serialNumber,
             DeviceField::Manufacturer => $this->manufacturer,
             DeviceField::Model => $this->model,

@@ -103,7 +103,48 @@ const typeOptions = computed((): SelectOption[] => {
 const typeValue = computed({
     get: () => String(form.value.deviceTypeId),
     set: (value: string) => {
+        if (Number(value) !== form.value.deviceTypeId) {
+            form.value.specId = null;
+        }
         form.value.deviceTypeId = Number(value);
+    },
+});
+
+/** Wert der Auswahl „keine“ (Reka UI erlaubt keinen leeren Wert). */
+const NO_SPEC = 'none';
+
+/** Spezifikationen des gewählten Typs: aktive und die bisherige (auch deaktiviert: sie darf bleiben). */
+const specOptions = computed((): SelectOption[] => {
+    const type = (deviceTypeStore.state.types ?? []).find(
+        (entry) => entry.id === form.value.deviceTypeId,
+    );
+    const current = base.value.spec;
+    const specs = (type?.specs ?? []).filter((spec) => spec.active || spec.id === current?.id);
+    if (
+        current !== undefined &&
+        form.value.deviceTypeId === base.value.deviceType.id &&
+        !specs.some((spec) => spec.id === current.id)
+    ) {
+        specs.push({ id: current.id, name: current.name, requiresRelease: false, active: true });
+    }
+    if (specs.length === 0) {
+        return [];
+    }
+    return [
+        { value: NO_SPEC, label: 'keine' },
+        ...specs
+            .sort((a, b) => compareNames(a.name, b.name))
+            .map((spec) => ({
+                value: String(spec.id),
+                label: spec.active ? spec.name : `${spec.name} (deaktiviert)`,
+            })),
+    ];
+});
+
+const specValue = computed({
+    get: () => (form.value.specId === null ? NO_SPEC : String(form.value.specId)),
+    set: (value: string) => {
+        form.value.specId = value === NO_SPEC ? null : Number(value);
     },
 });
 
@@ -191,6 +232,12 @@ async function submit(): Promise<void> {
             </p>
         </label>
         <AppSelect v-model="typeValue" label="Ausrüstungstyp" :options="typeOptions" />
+        <AppSelect
+            v-if="specOptions.length > 0"
+            v-model="specValue"
+            label="Spezifikation"
+            :options="specOptions"
+        />
         <label v-for="field in TEXT_FIELDS" :key="field.key" class="field">
             <span class="field-label">{{ field.label }} (optional)</span>
             <input

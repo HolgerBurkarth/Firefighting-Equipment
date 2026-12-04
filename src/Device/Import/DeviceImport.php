@@ -36,6 +36,7 @@ final readonly class DeviceImport
         'identifier' => 'identifier',
         'scan_code' => 'scan_code',
         'device_type' => 'device_type_id',
+        'spec' => 'spec_id',
         'serial_number' => 'serial_number',
         'manufacturer' => 'manufacturer',
         'model' => 'model',
@@ -171,7 +172,7 @@ final readonly class DeviceImport
             return [];
         }
 
-        $placeholders = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())';
+        $placeholders = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())';
         foreach (array_chunk($rows, self::INSERT_ROWS) as $chunk) {
             $params = [];
             foreach ($chunk as $row) {
@@ -182,6 +183,7 @@ final readonly class DeviceImport
                     $device->identifier->value,
                     $device->scanCode?->value,
                     $device->deviceTypeId,
+                    $device->specId,
                     $device->locationId,
                     $device->status->value,
                     $device->serialNumber,
@@ -193,7 +195,7 @@ final readonly class DeviceImport
                 );
             }
             $this->pdo->prepare(
-                'INSERT INTO fe_devices (tenant_id, identifier, scan_code, device_type_id, location_id, status, serial_number,'
+                'INSERT INTO fe_devices (tenant_id, identifier, scan_code, device_type_id, spec_id, location_id, status, serial_number,'
                 . ' manufacturer, model, procured_on, next_inspection_due, note, version, state_changed_at, state_version,'
                 . ' created_at, updated_at) VALUES '
                 . implode(', ', array_fill(0, count($chunk), $placeholders)),

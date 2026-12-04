@@ -92,6 +92,14 @@ final class DeviceRuleViolationException extends DeviceException
         ));
     }
 
+    public static function specInactive(string $spec): self
+    {
+        return new self(sprintf(
+            'Die Spezifikation „%s“ ist deaktiviert und kann keiner Ausrüstung zugeordnet werden.',
+            $spec,
+        ));
+    }
+
     public static function deviceTypeInactive(DeviceTypeName $type): self
     {
         return new self(sprintf(

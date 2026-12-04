@@ -6,11 +6,15 @@ namespace FirefightingEquipment\Api\V1\DeviceTypes;
 
 use FirefightingEquipment\Api\V1\DeviceErrors;
 use FirefightingEquipment\Device\DeviceException;
+use FirefightingEquipment\Device\DeviceSpecName;
+use FirefightingEquipment\Device\DeviceType;
 use FirefightingEquipment\Device\DeviceTypeName;
 use FirefightingEquipment\Device\DeviceTypeRepository;
+use FirefightingEquipment\Http\HttpException;
 use FirefightingEquipment\Http\JsonResponse;
 use FirefightingEquipment\Http\RequestContext;
 use FirefightingEquipment\Http\RequestHandler;
+use FirefightingEquipment\Tenant\Tenant;
 
 /**
  * Gerätetypen verwalten (Admin), siehe DeviceTypeAction. Antwort {"device_type": …} mit dem Stand
@@ -36,12 +40,41 @@ final readonly class DeviceTypeActionHandler implements RequestHandler
                 DeviceTypeAction::Deactivate => $types->setActive($tenant, $context->param('id'), false),
                 DeviceTypeAction::Activate => $types->setActive($tenant, $context->param('id'), true),
                 DeviceTypeAction::SetSingleUse => $types->setSingleUse($tenant, $context->param('id'), $context->boolField('single_use')),
+                DeviceTypeAction::CreateSpec => $types->createSpec(
+                    $tenant,
+                    $context->param('id'),
+                    DeviceSpecName::fromString($context->stringField('name')),
+                    $context->hasField('requires_release') && $context->boolField('requires_release'),
+                ),
+                DeviceTypeAction::UpdateSpec => self::updateSpec($context, $types, $tenant),
             };
         } catch (DeviceException $e) {
             throw DeviceErrors::http($e);
         }
 
-        return new JsonResponse(['device_type' => DeviceTypeJson::deviceType($type)], $this->action === DeviceTypeAction::Create ? 201 : 200);
+        $created = $this->action === DeviceTypeAction::Create || $this->action === DeviceTypeAction::CreateSpec;
+
+        return new JsonResponse(['device_type' => DeviceTypeJson::deviceType($type)], $created ? 201 : 200);
+    }
+
+    /**
+     * @throws HttpException   400 kein bekanntes Feld bzw. unbekannte Felder
+     * @throws DeviceException
+     */
+    private static function updateSpec(RequestContext $context, DeviceTypeRepository $types, Tenant $tenant): DeviceType
+    {
+        $unknown = array_diff(array_keys($context->body), ['name', 'requires_release', 'active']);
+        if ($unknown !== []) {
+            throw HttpException::invalidRequest(sprintf('Unbekanntes Feld "%s".', (string) reset($unknown)));
+        }
+        $name = $context->hasField('name') ? DeviceSpecName::fromString($context->stringField('name')) : null;
+        $release = $context->hasField('requires_release') ? $context->boolField('requires_release') : null;
+        $active = $context->hasField('active') ? $context->boolField('active') : null;
+        if ($name === null && $release === null && $active === null) {
+            throw HttpException::invalidRequest('Bitte "name", "requires_release" oder "active" angeben.');
+        }
+
+        return $types->updateSpec($tenant, $context->param('id'), $context->param('spec'), $name, $release, $active);
     }
 
     /**

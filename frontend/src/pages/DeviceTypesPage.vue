@@ -13,8 +13,17 @@ import {
     deviceTypeStore,
     renameDeviceType,
     setDeviceTypeActive,
+    saveDeviceSpecs,
     setDeviceTypeSingleUse,
 } from '../data';
+import {
+    newSpecDraft,
+    specDraftsOf,
+    specListText,
+    specOperations,
+    specProblems,
+    type SpecDraft,
+} from '../data/deviceSpecs';
 import { deviceCountText } from '../data/locationSearch';
 import {
     DEVICE_TYPE_NAME_MAX_LENGTH,
@@ -73,6 +82,9 @@ const dialogOpen = ref(false);
 const name = ref('');
 /** Einmalgerät (Phase 2, P2.3): wird nach dem Einsatz ersetzt statt gewartet. */
 const singleUse = ref(false);
+/** Spezifikationen des Typs (Maskenverwaltung, M1), z. B. Standard, Maskenbrille. */
+const specs = ref<SpecDraft[]>([]);
+const specsTouched = ref(false);
 const touched = ref(false);
 const busy = ref(false);
 const nameError = ref<string | null>(null);
@@ -84,13 +96,20 @@ const deactivateTarget = ref<DeviceType | null>(null);
 const confirmOpen = ref(false);
 
 const initialName = computed(() => editing.value?.name ?? '');
+const pendingSpecs = computed(() => specOperations(editing.value?.specs ?? [], specs.value));
+const specErrors = computed(() => specProblems(specs.value));
+
+function addSpecRow(): void {
+    specs.value.push(newSpecDraft());
+}
 
 /** Ungespeicherte Eingaben im Fenster (auch für FormDialog: Klick daneben, Escape). */
 const unsaved = computed(
     () =>
         dialogOpen.value &&
         (name.value !== initialName.value ||
-            singleUse.value !== (editing.value?.singleUse === true)),
+            singleUse.value !== (editing.value?.singleUse === true) ||
+            pendingSpecs.value.length > 0),
 );
 useUnsavedInput(() => unsaved.value);
 
@@ -117,6 +136,8 @@ function openDialog(type: DeviceType | null, event: Event): void {
     editing.value = type;
     name.value = type?.name ?? '';
     singleUse.value = type?.singleUse === true;
+    specs.value = specDraftsOf(type);
+    specsTouched.value = false;
     touched.value = false;
     nameError.value = null;
     dialogError.value = null;
@@ -135,12 +156,14 @@ async function submit(): Promise<void> {
     touched.value = true;
     nameError.value = null;
     dialogError.value = null;
-    if (liveProblem.value !== null || busy.value) {
+    specsTouched.value = true;
+    if (liveProblem.value !== null || Object.keys(specErrors.value).length > 0 || busy.value) {
         return;
     }
     const nameChanged = name.value !== current?.name;
     const singleUseChanged = singleUse.value !== (current?.singleUse === true);
-    if (!nameChanged && !singleUseChanged) {
+    const specChanges = pendingSpecs.value;
+    if (!nameChanged && !singleUseChanged && specChanges.length === 0) {
         dialogOpen.value = false;
         return;
     }
@@ -171,20 +194,39 @@ async function submit(): Promise<void> {
         }
         saved = result.data;
     }
+    if (specChanges.length > 0 && saved !== null) {
+        const result = await saveDeviceSpecs(saved.id, specChanges);
+        if (result !== null && !result.ok) {
+            busy.value = false;
+            // Neu geladener Stand: schon gespeicherte Spezifikationen erscheinen als gespeichert.
+            const reloaded = deviceTypeStore.state.types?.find((type) => type.id === saved?.id);
+            if (reloaded !== undefined) {
+                editing.value = reloaded;
+                specs.value = specDraftsOf(reloaded);
+            }
+            dialogError.value = result.error;
+            return;
+        }
+        if (result !== null) {
+            saved = result.data;
+        }
+    }
     busy.value = false;
     if (saved === null) {
         return;
     }
+    const specText =
+        specChanges.length > 0 ? ` Spezifikationen von „${saved.name}“ gespeichert.` : '';
     const flag = singleUseChanged
         ? ` „${saved.name}“ ist ${singleUse.value ? 'jetzt ein Einmalgerät' : 'kein Einmalgerät mehr'}.`
         : '';
     success.value = !nameChanged
-        ? flag.trim()
+        ? `${flag}${specText}`.trim()
         : `${
               current === null
                   ? `„${saved.name}“ wurde angelegt.`
                   : `„${current.name}“ heißt jetzt „${saved.name}“.`
-          }${flag}`;
+          }${flag}${specText}`;
     dialogOpen.value = false;
 }
 
@@ -373,6 +415,13 @@ onMounted(() => {
                                 deaktiviert
                             </span>
                         </div>
+                        <p
+                            v-if="specListText(type) !== ''"
+                            class="spec-list"
+                            :data-testid="`specs-${String(type.id)}`"
+                        >
+                            Spezifikationen: {{ specListText(type) }}
+                        </p>
                     </td>
                     <td class="col-count">{{ deviceCountText(type.deviceCount) }}</td>
                     <td class="col-actions">
@@ -409,7 +458,10 @@ onMounted(() => {
         :title="editing === null ? 'Neuer Ausrüstungstyp' : `${editing.name} bearbeiten`"
         :submit-label="editing === null ? 'Anlegen' : 'Speichern'"
         :busy="busy"
-        :can-submit="!touched || liveProblem === null"
+        :can-submit="
+            (!touched || liveProblem === null) &&
+            (!specsTouched || Object.keys(specErrors).length === 0)
+        "
         :error="dialogError"
         :return-focus="opener"
         @submit="submit"
@@ -438,6 +490,45 @@ onMounted(() => {
             Einschränkung „Bei Einmalgeräten nur „Benutzt melden““ dürfen sie nur als benutzt
             melden.
         </p>
+        <fieldset class="spec-fields" data-testid="spec-fields">
+            <legend class="field-label">Spezifikationen (optional)</legend>
+            <p class="extra-text">
+                Zum Unterscheiden innerhalb des Typs, z. B. Standard, Maskenbrille, Gelbe Maske.
+                „Nur mit Freigabe“: Personen ordnen sich diese nur zu, wenn ihre Freigabe es
+                erlaubt.
+            </p>
+            <div v-for="(spec, index) in specs" :key="spec.key" class="spec-row">
+                <label class="field spec-name">
+                    <span class="visually-hidden">Name der Spezifikation {{ index + 1 }}</span>
+                    <input
+                        v-model="spec.name"
+                        class="input"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="Name, z. B. Maskenbrille"
+                        :aria-invalid="specsTouched && specErrors[spec.key] !== undefined"
+                        @input="specsTouched = true"
+                    />
+                    <span
+                        v-if="specsTouched && specErrors[spec.key] !== undefined"
+                        class="field-error"
+                    >
+                        {{ specErrors[spec.key] }}
+                    </span>
+                </label>
+                <label class="check">
+                    <input v-model="spec.requiresRelease" type="checkbox" />
+                    Nur mit Freigabe
+                </label>
+                <label v-if="spec.id !== null" class="check">
+                    <input v-model="spec.active" type="checkbox" />
+                    Aktiv
+                </label>
+            </div>
+            <button class="btn" type="button" data-testid="spec-add" @click="addSpecRow">
+                Spezifikation hinzufügen
+            </button>
+        </fieldset>
         <template v-if="editing !== null" #extra>
             <template v-if="editing.active">
                 <p class="extra-text">
@@ -469,6 +560,28 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.spec-list {
+    margin: 4px 0 0;
+    font-size: 0.875rem;
+    color: var(--muted);
+}
+.spec-fields {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.spec-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 4px 12px;
+}
+.spec-name {
+    flex: 1 1 200px;
+    margin: 0;
+}
 .hint {
     margin: 0;
     color: var(--muted);

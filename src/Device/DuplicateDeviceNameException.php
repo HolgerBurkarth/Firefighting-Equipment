@@ -15,6 +15,11 @@ final class DuplicateDeviceNameException extends DeviceException
         return new self(sprintf('Es gibt bereits einen Ausrüstungstyp „%s“.', $name->value));
     }
 
+    public static function spec(DeviceSpecName $name, DeviceTypeName $type): self
+    {
+        return new self(sprintf('Der Ausrüstungstyp „%s“ hat bereits eine Spezifikation „%s“.', $type->value, $name->value));
+    }
+
     /**
      * @param LocationName|null $parent null = Ebene 1
      */

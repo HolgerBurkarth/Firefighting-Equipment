@@ -1,6 +1,44 @@
 import { apiRequest, isRecord, type ApiResult } from './client';
 import { isId } from './devices';
 
+/** Spezifikation eines Ausrüstungstyps (Maskenverwaltung), z. B. „Maskenbrille“. */
+export interface DeviceSpec {
+    readonly id: number;
+    readonly name: string;
+    /** Nur mit Freigabe am Konto selbst zuordenbar. */
+    readonly requiresRelease: boolean;
+    /** Deaktiviert = kein neuer Wert; vorhandene Ausrüstung behält ihn. */
+    readonly active: boolean;
+}
+
+function parseSpecs(json: unknown): readonly DeviceSpec[] | null {
+    if (json === undefined) {
+        return [];
+    }
+    if (!Array.isArray(json)) {
+        return null;
+    }
+    const specs: DeviceSpec[] = [];
+    for (const entry of json) {
+        if (
+            !isRecord(entry) ||
+            !isId(entry['id']) ||
+            typeof entry['name'] !== 'string' ||
+            typeof entry['requires_release'] !== 'boolean' ||
+            typeof entry['active'] !== 'boolean'
+        ) {
+            return null;
+        }
+        specs.push({
+            id: entry['id'],
+            name: entry['name'],
+            requiresRelease: entry['requires_release'],
+            active: entry['active'],
+        });
+    }
+    return specs;
+}
+
 /** Gerätetyp der Stadt (DeviceTypeJson). */
 export interface DeviceType {
     readonly id: number;
@@ -11,6 +49,8 @@ export interface DeviceType {
     readonly deviceCount: number;
     /** Einmalgerät: wird nach dem Einsatz ersetzt statt gewartet (Phase 2, P2.3); fehlt = nein. */
     readonly singleUse?: true;
+    /** Spezifikationen nach Name; fehlt = keine. */
+    readonly specs?: readonly DeviceSpec[];
 }
 
 export function parseDeviceType(json: unknown): DeviceType | null {
@@ -19,7 +59,9 @@ export function parseDeviceType(json: unknown): DeviceType | null {
     }
     const { id, name, active } = json;
     const deviceCount = json['device_count'];
+    const specs = parseSpecs(json['specs']);
     if (
+        specs === null ||
         !isId(id) ||
         typeof name !== 'string' ||
         typeof active !== 'boolean' ||
@@ -35,6 +77,7 @@ export function parseDeviceType(json: unknown): DeviceType | null {
         active,
         deviceCount,
         ...(json['single_use'] === true && { singleUse: true as const }),
+        ...(specs.length > 0 && { specs }),
     };
 }
 
@@ -102,6 +145,51 @@ export function setDeviceTypeActive(
         `device-types/${String(id)}/${active ? 'activate' : 'deactivate'}`,
         parseDeviceTypeResponse,
         { method: 'POST', ...(fetchFn && { fetchFn }) },
+    );
+}
+
+/** POST device-types/{id}/specs (Admin): neue Spezifikation; Antwort der ganze Typ. */
+export function createDeviceSpec(
+    typeId: number,
+    name: string,
+    requiresRelease: boolean,
+    fetchFn?: typeof fetch,
+): Promise<ApiResult<DeviceType>> {
+    return apiRequest(`device-types/${String(typeId)}/specs`, parseDeviceTypeResponse, {
+        method: 'POST',
+        body: { name, requires_release: requiresRelease },
+        ...(fetchFn && { fetchFn }),
+    });
+}
+
+/** Änderung einer Spezifikation; nur angegebene Felder. */
+export interface DeviceSpecChange {
+    readonly name?: string;
+    readonly requiresRelease?: boolean;
+    readonly active?: boolean;
+}
+
+/** POST device-types/{id}/specs/{spec} (Admin, wiederholbar). */
+export function updateDeviceSpec(
+    typeId: number,
+    specId: number,
+    change: DeviceSpecChange,
+    fetchFn?: typeof fetch,
+): Promise<ApiResult<DeviceType>> {
+    return apiRequest(
+        `device-types/${String(typeId)}/specs/${String(specId)}`,
+        parseDeviceTypeResponse,
+        {
+            method: 'POST',
+            body: {
+                ...(change.name !== undefined && { name: change.name }),
+                ...(change.requiresRelease !== undefined && {
+                    requires_release: change.requiresRelease,
+                }),
+                ...(change.active !== undefined && { active: change.active }),
+            },
+            ...(fetchFn && { fetchFn }),
+        },
     );
 }
 

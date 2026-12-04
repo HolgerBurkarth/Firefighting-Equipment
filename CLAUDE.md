@@ -2848,6 +2848,19 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   eines je Stadt (UNIQUE über `default_store_key`), das erste Lager wird es automatisch;
   `collection_accepts` (`used`/`defective`/`both`) genau bei der Sammelstelle. Eine Aufgabe ändert noch
   keine Buchung; Abläufe, die sie nutzen, folgen in P2.3 ff.
+- Spezifikation je Ausrüstungstyp (seit 04.12.2026, Maskenverwaltung M1, Plan `docs/PLAN-MASKEN.md`, Anmerkung Phil):
+  Migrationen 0067 `fe_device_type_specs` (Name je Typ eindeutig, höchstens 50 Zeichen, `DeviceSpecName`; `requires_release` =
+  „nur mit Freigabe“, wirkt ab M3; `active`), 0068 `fe_devices.spec_id` (Fremdschlüssel `(spec_id, tenant_id, device_type_id)`:
+  nur Werte des eigenen Typs), 0069 Felder `spec`/`assigned_to` in `field_changed`. Pflege `POST device-types/{id}/specs` und
+  `…/specs/{spec}` (`device_types` Ändern, `DeviceTypeRepository::createSpec`/`updateSpec`), am Gerät `spec_id` (Feldregel
+  `device.edit`, `DeviceField::Spec`; deaktivierte kein neues Ziel, dürfen bleiben); ein Typwechsel leert sie (eigener Eintrag im
+  Verlauf). JSON `spec {id, name}|null`, Filter `spec_id`, `q` auch im Namen, CSV-Spalte „Spezifikation“ (Import über den Namen im
+  Typ der Zeile). App: `DeviceSpec`/`specs` in `src/api/deviceTypes.ts` (fehlt bei Typen ohne), `spec` an `DeviceSummary` (fehlt
+  ohne), Pflege im Fenster „Bearbeiten“ der Ausrüstungstypen (`src/data/deviceSpecs.ts`, `saveDeviceSpecs`), Auswahl in
+  „Bearbeiten“ und „Neue Ausrüstung“ (nur bei Typen mit Spezifikationen, „keine“ = Wert `none`, Typwechsel leert sie), Filter
+  `spezifikation` der Ausrüstungsliste (nur mit Typ), Anzeige in Liste, Karte, Stammdaten und Suche (Stufen 4–6). Tests
+  `DeviceSpecTest`, `DeviceImportSpecTest`, Unit `deviceSpecs.spec.ts`, Browser `deviceTypes.spec.ts`, `deviceNew.spec.ts`,
+  `devices.spec.ts`.
 - Einmalgeräte und „Benutzt melden“ (seit Phase 2, P2.3, Runde 8b; Migration 0054, die geplante 0055
   entfällt: „Benutzt melden“ bleibt ein `state_changed` mit Status `used`, Holger 09.11.2026):
   `fe_device_types.single_use` (Standard 0; `POST device-types/{id}/single-use {single_use}`, `device_types`

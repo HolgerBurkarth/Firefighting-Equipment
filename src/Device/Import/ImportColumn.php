@@ -15,6 +15,7 @@ enum ImportColumn: string
     case Identifier = 'identifier';
     case ScanCode = 'scan_code';
     case DeviceType = 'device_type';
+    case Spec = 'spec';
     case Location = 'location';
     case Status = 'status';
     case NextInspectionDue = 'next_inspection_due';
@@ -33,6 +34,7 @@ enum ImportColumn: string
             self::Identifier => 'Nummer',
             self::ScanCode => 'Scan-Code',
             self::DeviceType => 'Ausrüstungstyp',
+            self::Spec => 'Spezifikation',
             self::Location => 'Standort',
             self::Status => 'Status',
             self::NextInspectionDue => 'Nächste Wartung',

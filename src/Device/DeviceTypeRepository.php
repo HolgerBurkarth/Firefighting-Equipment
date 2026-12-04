@@ -107,6 +107,68 @@ final readonly class DeviceTypeRepository
     }
 
     /**
+     * Legt eine Spezifikation des Typs an (Maskenverwaltung); auch an einem deaktivierten Typ.
+     *
+     * @throws DeviceTypeNotFoundException
+     * @throws DuplicateDeviceNameException Name am Typ schon vergeben (ohne Groß- und Kleinschreibung)
+     */
+    public function createSpec(Tenant $tenant, int $typeId, DeviceSpecName $name, bool $requiresRelease): DeviceType
+    {
+        $type = $this->find($tenant, $typeId) ?? throw DeviceTypeNotFoundException::forId($typeId);
+        try {
+            $this->pdo->prepare(
+                'INSERT INTO fe_device_type_specs (tenant_id, device_type_id, name, requires_release, active, created_at, updated_at)'
+                . ' VALUES (?, ?, ?, ?, 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+            )->execute([$tenant->id, $typeId, $name->value, (int) $requiresRelease]);
+        } catch (\PDOException $e) {
+            throw self::isDuplicate($e) ? DuplicateDeviceNameException::spec($name, $type->name) : $e;
+        }
+
+        return $this->find($tenant, $typeId) ?? throw DeviceTypeNotFoundException::forId($typeId);
+    }
+
+    /**
+     * Ändert Name, „nur mit Freigabe“ oder aktiv einer Spezifikation (null = unverändert); wiederholbar.
+     * Ausrüstung behält eine deaktivierte Spezifikation.
+     *
+     * @throws DeviceTypeNotFoundException Typ oder Spezifikation unbekannt bzw. fremd
+     * @throws DuplicateDeviceNameException
+     */
+    public function updateSpec(Tenant $tenant, int $typeId, int $specId, ?DeviceSpecName $name, ?bool $requiresRelease, ?bool $active): DeviceType
+    {
+        $type = $this->find($tenant, $typeId) ?? throw DeviceTypeNotFoundException::forId($typeId);
+        if (array_filter($type->specs, static fn (DeviceSpec $s): bool => $s->id === $specId) === []) {
+            throw DeviceTypeNotFoundException::forId($specId);
+        }
+        $set = [];
+        $params = [];
+        if ($name !== null) {
+            $set[] = 'name = ?';
+            $params[] = $name->value;
+        }
+        if ($requiresRelease !== null) {
+            $set[] = 'requires_release = ?';
+            $params[] = (int) $requiresRelease;
+        }
+        if ($active !== null) {
+            $set[] = 'active = ?';
+            $params[] = (int) $active;
+        }
+        if ($set !== []) {
+            try {
+                $this->pdo->prepare(
+                    'UPDATE fe_device_type_specs SET ' . implode(', ', $set) . ', updated_at = UTC_TIMESTAMP()'
+                    . ' WHERE id = ? AND tenant_id = ? AND device_type_id = ?',
+                )->execute([...$params, $specId, $tenant->id, $typeId]);
+            } catch (\PDOException $e) {
+                throw self::isDuplicate($e) && $name !== null ? DuplicateDeviceNameException::spec($name, $type->name) : $e;
+            }
+        }
+
+        return $this->find($tenant, $typeId) ?? throw DeviceTypeNotFoundException::forId($typeId);
+    }
+
+    /**
      * @param string    $where SQL aus diesem Code, nie aus Eingaben
      * @param list<int> $params
      *
@@ -127,6 +189,9 @@ final readonly class DeviceTypeRepository
         );
         $stmt->execute([$tenant->id, ...$visibleParams, $tenant->id, ...$typeParams, ...$params]);
 
+        $rows = $stmt->fetchAll();
+        $specs = $this->specs($tenant, array_map(static fn (array $row): int => (int) $row['id'], $rows));
+
         return array_map(
             static fn (array $row): DeviceType => new DeviceType(
                 (int) $row['id'],
@@ -136,9 +201,40 @@ final readonly class DeviceTypeRepository
                 self::utc((string) $row['created_at']),
                 self::utc((string) $row['updated_at']),
                 (int) $row['single_use'] === 1,
+                $specs[(int) $row['id']] ?? [],
             ),
-            $stmt->fetchAll(),
+            $rows,
         );
+    }
+
+    /**
+     * @param list<int> $typeIds
+     *
+     * @return array<int, list<DeviceSpec>> Typ => Spezifikationen nach Name
+     */
+    private function specs(Tenant $tenant, array $typeIds): array
+    {
+        if ($typeIds === []) {
+            return [];
+        }
+        $stmt = $this->pdo->prepare(
+            'SELECT id, device_type_id, name, requires_release, active FROM fe_device_type_specs'
+            . ' WHERE tenant_id = ? AND device_type_id IN (' . implode(', ', array_fill(0, count($typeIds), '?')) . ')'
+            . ' ORDER BY name, id',
+        );
+        $stmt->execute([$tenant->id, ...$typeIds]);
+        $specs = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $specs[(int) $row['device_type_id']][] = new DeviceSpec(
+                (int) $row['id'],
+                (int) $row['device_type_id'],
+                DeviceSpecName::fromString((string) $row['name']),
+                (int) $row['requires_release'] === 1,
+                (int) $row['active'] === 1,
+            );
+        }
+
+        return $specs;
     }
 
     private static function isDuplicate(\PDOException $e): bool

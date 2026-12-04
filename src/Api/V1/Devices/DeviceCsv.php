@@ -24,7 +24,7 @@ use FirefightingEquipment\Time\GermanFormat;
 final class DeviceCsv
 {
     public const array DEVICE_HEADER = [
-        'Nummer', 'Scan-Code', 'Ausrüstungstyp', 'Standort', 'Status', 'Nächste Wartung', 'Seriennummer',
+        'Nummer', 'Scan-Code', 'Ausrüstungstyp', 'Spezifikation', 'Standort', 'Status', 'Nächste Wartung', 'Seriennummer',
         'Hersteller', 'Modell', 'Beschaffungsdatum', 'Notiz',
     ];
 
@@ -44,6 +44,7 @@ final class DeviceCsv
             $device->identifier->value,
             $device->scanCode?->value,
             $device->deviceTypeName,
+            $device->specName,
             $device->locationPath(),
             $device->status->label(),
             self::date($device->nextInspectionDue),

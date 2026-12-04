@@ -194,12 +194,21 @@ export function deviceTypeJson(
     deviceCount = 0,
     active = true,
     singleUse = false,
+    specs: readonly TestSpec[] = [],
 ): Record<string, unknown> {
     return {
         id,
         name,
         active,
         single_use: singleUse,
+        ...(specs.length > 0 && {
+            specs: specs.map((spec) => ({
+                id: spec.id,
+                name: spec.name,
+                requires_release: spec.requiresRelease ?? false,
+                active: spec.active ?? true,
+            })),
+        }),
         device_count: deviceCount,
         created_at: '2026-10-01T08:00:00Z',
         updated_at: '2026-10-01T08:00:00Z',
@@ -213,7 +222,19 @@ export interface TestDeviceType {
     readonly count?: number;
     readonly active?: boolean;
     readonly singleUse?: boolean;
+    readonly specs?: readonly TestSpec[];
 }
+
+/** Spezifikation eines Ausrüstungstyps im Test (Maskenverwaltung, M1). */
+export interface TestSpec {
+    readonly id: number;
+    readonly name: string;
+    readonly requiresRelease?: boolean;
+    readonly active?: boolean;
+}
+
+/** IDs, die die Attrappe neuen Spezifikationen gibt (ab 951). */
+const NEW_SPEC_IDS = [951, 952, 953, 954, 955];
 
 /**
  * Simulierter Server für die Ausrüstungstypen (GET mit deaktivierten, POST anlegen, umbenennen,
@@ -232,6 +253,7 @@ export function deviceTypeServer(
             type.count ?? 0,
             type.active ?? true,
             type.singleUse ?? false,
+            type.specs ?? [],
         );
     const action = (request: MockRequest): MockResponse => {
         const replaced = respond(request);
@@ -262,6 +284,55 @@ export function deviceTypeServer(
         }
         return { status: 200, body: { device_type: json(changed) } };
     };
+    let nextSpecId = 950;
+    /** Neue Spezifikation bzw. Änderung (Name, „nur mit Freigabe“, aktiv) wie der Server. */
+    const specAction = (request: MockRequest): MockResponse => {
+        const replaced = respond(request);
+        if (replaced !== null) {
+            return replaced;
+        }
+        const match = /^api\/v1\/device-types\/(\d+)\/specs(?:\/(\d+))?$/.exec(request.path);
+        if (match === null) {
+            throw new Error(`Unerwartet: ${request.path}`);
+        }
+        const id = Number(match[1]);
+        const sent = request.body as Record<string, unknown>;
+        types = types.map((type) => {
+            if (type.id !== id) {
+                return type;
+            }
+            const specs = [...(type.specs ?? [])];
+            if (match[2] === undefined) {
+                nextSpecId += 1;
+                specs.push({
+                    id: nextSpecId,
+                    name: String(sent['name']).trim(),
+                    requiresRelease: sent['requires_release'] === true,
+                });
+            } else {
+                const index = specs.findIndex((spec) => spec.id === Number(match[2]));
+                const spec = specs[index];
+                if (spec === undefined) {
+                    throw new Error(`Spezifikation ${String(match[2])} fehlt`);
+                }
+                specs[index] = {
+                    ...spec,
+                    ...(typeof sent['name'] === 'string' && { name: sent['name'].trim() }),
+                    ...(typeof sent['requires_release'] === 'boolean' && {
+                        requiresRelease: sent['requires_release'],
+                    }),
+                    ...(typeof sent['active'] === 'boolean' && { active: sent['active'] }),
+                };
+            }
+            specs.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+            return { ...type, specs };
+        });
+        const changed = types.find((type) => type.id === id);
+        if (changed === undefined) {
+            throw new Error(`Ausrüstungstyp ${String(id)} fehlt`);
+        }
+        return { status: match[2] === undefined ? 201 : 200, body: { device_type: json(changed) } };
+    };
     const api: Record<string, (request: MockRequest) => MockResponse> = {
         'GET api/v1/device-types': () => ({
             status: 200,
@@ -284,6 +355,10 @@ export function deviceTypeServer(
     for (const type of initial) {
         for (const path of ['rename', 'activate', 'deactivate', 'single-use']) {
             api[`POST api/v1/device-types/${String(type.id)}/${path}`] = action;
+        }
+        api[`POST api/v1/device-types/${String(type.id)}/specs`] = specAction;
+        for (const specId of [...(type.specs ?? []).map((spec) => spec.id), ...NEW_SPEC_IDS]) {
+            api[`POST api/v1/device-types/${String(type.id)}/specs/${String(specId)}`] = specAction;
         }
     }
     return api;

@@ -149,7 +149,39 @@ const locationOptions = computed((): SelectOption[] => {
 const typeValue = computed({
     get: () => (filter.value.deviceTypeId === null ? ALL : String(filter.value.deviceTypeId)),
     set: (value: string) => {
-        setFilter({ deviceTypeId: value === ALL ? null : Number(value) });
+        const next = value === ALL ? null : Number(value);
+        // Spezifikationen gehören zu einem Typ: ein anderer Typ hebt den Filter auf.
+        setFilter({
+            deviceTypeId: next,
+            ...(next !== filter.value.deviceTypeId && { specId: null }),
+        });
+    },
+});
+
+/** Spezifikationen des gewählten Typs (nur mit Typ und nur, wenn er welche hat). */
+const specOptions = computed((): SelectOption[] => {
+    const type = (deviceTypeStore.state.types ?? []).find(
+        (entry) => entry.id === filter.value.deviceTypeId,
+    );
+    const specs = type?.specs ?? [];
+    if (specs.length === 0) {
+        return [];
+    }
+    return [
+        { value: ALL, label: 'Alle Spezifikationen' },
+        ...[...specs]
+            .sort((a, b) => compareNames(a.name, b.name))
+            .map((spec) => ({
+                value: String(spec.id),
+                label: spec.active ? spec.name : `${spec.name} (deaktiviert)`,
+            })),
+    ];
+});
+
+const specValue = computed({
+    get: () => (filter.value.specId === null ? ALL : String(filter.value.specId)),
+    set: (value: string) => {
+        setFilter({ specId: value === ALL ? null : Number(value) });
     },
 });
 
@@ -509,6 +541,13 @@ const canBulk = computed(
             :options="typeOptions"
         />
         <AppSelect
+            v-if="specOptions.length > 0"
+            v-model="specValue"
+            class="filter-select"
+            label="Spezifikation"
+            :options="specOptions"
+        />
+        <AppSelect
             v-model="locationValue"
             class="filter-select"
             label="Standort"
@@ -730,7 +769,12 @@ const canBulk = computed(
                             {{ device.identifier }}
                         </RouterLink>
                     </td>
-                    <td class="cell-type">{{ device.deviceType.name }}</td>
+                    <td class="cell-type">
+                        {{ device.deviceType.name
+                        }}<span v-if="device.spec !== undefined" class="cell-spec">
+                            · {{ device.spec.name }}</span
+                        >
+                    </td>
                     <td class="cell-location">{{ device.location.path }}</td>
                     <td class="cell-status">
                         <StatusBadge :status="device.status" :label="device.statusLabel" />

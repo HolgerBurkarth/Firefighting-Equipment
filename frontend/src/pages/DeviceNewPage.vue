@@ -109,7 +109,11 @@ function selectModel(field: 'deviceTypeId' | 'locationId') {
             return value === null ? '' : String(value);
         },
         set: (value: string) => {
-            form.value[field] = value === '' ? null : Number(value);
+            const next = value === '' ? null : Number(value);
+            if (field === 'deviceTypeId' && next !== form.value.deviceTypeId) {
+                form.value.specId = null;
+            }
+            form.value[field] = next;
             touched.add(field);
             error.value = null;
         },
@@ -118,6 +122,34 @@ function selectModel(field: 'deviceTypeId' | 'locationId') {
 
 const typeValue = selectModel('deviceTypeId');
 const locationValue = selectModel('locationId');
+
+/** Wert der Auswahl „keine“ (Reka UI erlaubt keinen leeren Wert). */
+const NO_SPEC = 'none';
+
+/** Aktive Spezifikationen des gewählten Typs; ohne welche entfällt die Auswahl. */
+const specOptions = computed((): SelectOption[] => {
+    const type = (deviceTypeStore.state.types ?? []).find(
+        (entry) => entry.id === form.value.deviceTypeId,
+    );
+    const specs = (type?.specs ?? []).filter((spec) => spec.active);
+    if (specs.length === 0) {
+        return [];
+    }
+    return [
+        { value: NO_SPEC, label: 'keine' },
+        ...specs
+            .sort((a, b) => compareNames(a.name, b.name))
+            .map((spec) => ({ value: String(spec.id), label: spec.name })),
+    ];
+});
+
+const specValue = computed({
+    get: () => (form.value.specId === null ? NO_SPEC : String(form.value.specId)),
+    set: (value: string) => {
+        form.value.specId = value === NO_SPEC ? null : Number(value);
+        error.value = null;
+    },
+});
 
 /**
  * Probleme der Eingaben; dazu ein stehen gebliebener Gerätetyp bzw. Standort, der inzwischen
@@ -368,6 +400,9 @@ onMounted(() => {
                 >
                     {{ shownProblem('deviceTypeId') }}
                 </p>
+            </div>
+            <div v-if="specOptions.length > 0" class="field" data-field="specId">
+                <AppSelect v-model="specValue" label="Spezifikation" :options="specOptions" />
             </div>
             <div class="field" data-field="locationId">
                 <AppSelect

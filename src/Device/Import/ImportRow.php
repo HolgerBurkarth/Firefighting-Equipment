@@ -8,6 +8,7 @@ use FirefightingEquipment\Csv\CsvFormat;
 use FirefightingEquipment\Device\DeviceDate;
 use FirefightingEquipment\Device\DeviceException;
 use FirefightingEquipment\Device\DeviceIdentifier;
+use FirefightingEquipment\Device\DeviceSpecName;
 use FirefightingEquipment\Device\DeviceStatus;
 use FirefightingEquipment\Device\DeviceText;
 use FirefightingEquipment\Device\ScanCode;
@@ -22,7 +23,7 @@ final readonly class ImportRow
 {
     /** Spalten mit optionalem Wert (null = leeren) */
     private const array OPTIONAL = [
-        ImportColumn::ScanCode, ImportColumn::NextInspectionDue, ImportColumn::SerialNumber, ImportColumn::Manufacturer,
+        ImportColumn::ScanCode, ImportColumn::Spec, ImportColumn::NextInspectionDue, ImportColumn::SerialNumber, ImportColumn::Manufacturer,
         ImportColumn::Model, ImportColumn::ProcuredOn, ImportColumn::Note,
     ];
 
@@ -164,6 +165,7 @@ final readonly class ImportRow
     {
         return match ($column) {
             ImportColumn::ScanCode => ScanCode::fromString($value),
+            ImportColumn::Spec => trim($value) === '' ? null : DeviceSpecName::fromString($value)->value,
             ImportColumn::NextInspectionDue => trim($value) === '' ? null : ImportDate::parse(trim($value), 'Das Datum der nächsten Wartung'),
             ImportColumn::ProcuredOn => trim($value) === '' ? null : ImportDate::parse(trim($value), 'Das Beschaffungsdatum'),
             default => DeviceText::field($value, $column->deviceField() ?? throw new \LogicException('Kein Textfeld.')),

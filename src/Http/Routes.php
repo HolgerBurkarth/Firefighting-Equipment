@@ -170,7 +170,7 @@ final class Routes
         $seeDevices = Requirement::anyOf($read(Area::Search), $read(Area::Devices));
         $deviceFields = Requirement::anyOf($action(Action::DeviceEdit), $action(Action::DeviceCode))
             ->withFieldRule('scan_code', Action::DeviceCode);
-        foreach (['identifier', 'device_type_id', 'serial_number', 'manufacturer', 'model', 'procured_on', 'note'] as $field) {
+        foreach (['identifier', 'device_type_id', 'spec_id', 'serial_number', 'manufacturer', 'model', 'procured_on', 'note'] as $field) {
             $deviceFields = $deviceFields->withFieldRule($field, Action::DeviceEdit);
         }
         $reinstate = $action(Action::DeviceRetire)
@@ -226,6 +226,8 @@ final class Routes
             ->add('POST', 'api/v1/device-types/{id}/deactivate', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::Deactivate))
             ->add('POST', 'api/v1/device-types/{id}/activate', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::Activate))
             ->add('POST', 'api/v1/device-types/{id}/single-use', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::SetSingleUse))
+            ->add('POST', 'api/v1/device-types/{id}/specs', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::CreateSpec))
+            ->add('POST', 'api/v1/device-types/{id}/specs/{spec}', $write(Area::DeviceTypes), new DeviceTypeActionHandler(DeviceTypeAction::UpdateSpec))
             ->add('GET', 'api/v1/locations', Requirement::anyOf($read(Area::Locations), $seeDevices), new LocationListHandler())
             ->add('POST', 'api/v1/locations', $write(Area::Locations), new LocationActionHandler(LocationAction::Create))
             ->add('GET', 'api/v1/locations/{id}', Requirement::anyOf($read(Area::Locations), $seeDevices), new LocationActionHandler(LocationAction::Show))

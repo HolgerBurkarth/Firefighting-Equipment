@@ -108,6 +108,11 @@ final class DeviceImportTemplate
         foreach ($types as $type) {
             $rows[] = [ImportColumn::DeviceType->label(), $type->name->value];
         }
+        foreach ($types as $type) {
+            foreach ($type->activeSpecs() as $spec) {
+                $rows[] = [ImportColumn::Spec->label(), $spec->name->value . ' (nur bei ' . $type->name->value . ')'];
+            }
+        }
         foreach (self::paths($tree) as [$path]) {
             $rows[] = [ImportColumn::Location->label(), $path];
         }

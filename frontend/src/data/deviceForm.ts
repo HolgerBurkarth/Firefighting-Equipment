@@ -137,6 +137,8 @@ export function commentPart(text: string): { comment?: string } {
 export interface DeviceEditForm {
     identifier: string;
     deviceTypeId: number;
+    /** Spezifikation; null = keine. */
+    specId: number | null;
     serialNumber: string;
     manufacturer: string;
     model: string;
@@ -151,6 +153,7 @@ export function editFormFromDevice(device: DeviceDetail): DeviceEditForm {
     return {
         identifier: device.identifier,
         deviceTypeId: device.deviceType.id,
+        specId: device.spec?.id ?? null,
         serialNumber: device.serialNumber ?? '',
         manufacturer: device.manufacturer ?? '',
         model: device.model ?? '',
@@ -188,8 +191,13 @@ export function editFormChanges(device: DeviceDetail, form: DeviceEditForm): Dev
     if (identifier !== device.identifier) {
         changes.identifier = identifier;
     }
-    if (form.deviceTypeId !== device.deviceType.id) {
+    const typeChanged = form.deviceTypeId !== device.deviceType.id;
+    if (typeChanged) {
         changes.deviceTypeId = form.deviceTypeId;
+    }
+    // Ein Typwechsel ohne Spezifikation leert sie beim Server von selbst.
+    if (form.specId !== (device.spec?.id ?? null) && !(typeChanged && form.specId === null)) {
+        changes.specId = form.specId;
     }
     const serialNumber = textValue(form.serialNumber);
     if (serialNumber !== device.serialNumber) {
@@ -297,6 +305,8 @@ export const REINSTATE_SCAN_CODE_TAKEN =
 export interface NewDeviceForm {
     identifier: string;
     deviceTypeId: number | null;
+    /** Spezifikation des Typs; null = keine. */
+    specId: number | null;
     locationId: number | null;
     status: BookableStatus;
     scanCode: string;
@@ -320,6 +330,7 @@ export type NewDeviceField = keyof NewDeviceForm;
 export const NEW_DEVICE_FIELD_LABELS: Readonly<Record<NewDeviceField, string>> = {
     identifier: 'Nummer',
     deviceTypeId: 'Ausrüstungstyp',
+    specId: 'Spezifikation',
     locationId: 'Standort',
     status: 'Status',
     scanCode: 'Scan-Code',
@@ -336,6 +347,7 @@ export function emptyNewDeviceForm(): NewDeviceForm {
     return {
         identifier: '',
         deviceTypeId: null,
+        specId: null,
         locationId: null,
         status: 'ready',
         scanCode: '',
@@ -396,6 +408,7 @@ export function newDeviceRequest(form: NewDeviceForm): NewDeviceRequest {
         deviceTypeId: form.deviceTypeId,
         locationId: form.locationId,
         status: form.status,
+        ...(form.specId !== null && { specId: form.specId }),
         ...commentPart(form.comment),
     };
     for (const [key, value] of Object.entries(optional)) {
@@ -441,6 +454,7 @@ export function nextNewDeviceForm(saved: NewDeviceForm): NewDeviceForm {
         ...emptyNewDeviceForm(),
         identifier: nextIdentifier(saved.identifier) ?? '',
         deviceTypeId: saved.deviceTypeId,
+        specId: saved.specId,
         locationId: saved.locationId,
         nextInspectionDue: saved.nextInspectionDue,
     };

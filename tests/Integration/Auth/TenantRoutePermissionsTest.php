@@ -89,6 +89,8 @@ final class TenantRoutePermissionsTest extends AuthTestCase
         'POST api/v1/device-types/{id}/deactivate' => ['admin', 'device_types:write'],
         'POST api/v1/device-types/{id}/activate' => ['admin', 'device_types:write'],
         'POST api/v1/device-types/{id}/single-use' => ['admin', 'device_types:write'],
+        'POST api/v1/device-types/{id}/specs' => ['admin', 'device_types:write'],
+        'POST api/v1/device-types/{id}/specs/{spec}' => ['admin', 'device_types:write'],
         'GET api/v1/locations' => ['authenticated', 'locations:read | search:read | devices:read'],
         'POST api/v1/locations' => ['admin', 'locations:write'],
         'GET api/v1/locations/{id}' => ['authenticated', 'locations:read | search:read | devices:read'],
@@ -113,7 +115,7 @@ final class TenantRoutePermissionsTest extends AuthTestCase
         'POST api/v1/devices/bulk/state' => ['admin', 'devices.bulk; Felder: devices[].location_id → book.move, devices[].status → book.status'],
         'GET api/v1/devices/{id}' => ['authenticated', 'search:read | devices:read'],
         'POST api/v1/devices/{id}/fields' => ['admin', 'device.edit | device.code; Felder: scan_code → device.code, identifier → device.edit,'
-            . ' device_type_id → device.edit, serial_number → device.edit, manufacturer → device.edit, model → device.edit,'
+            . ' device_type_id → device.edit, spec_id → device.edit, serial_number → device.edit, manufacturer → device.edit, model → device.edit,'
             . ' procured_on → device.edit, note → device.edit'],
         'POST api/v1/devices/{id}/inspection-due' => ['admin', 'due:write'],
         'GET api/v1/loans' => ['admin', 'loans:read'],

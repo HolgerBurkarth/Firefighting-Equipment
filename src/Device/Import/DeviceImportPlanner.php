@@ -67,6 +67,7 @@ final readonly class DeviceImportPlanner
         $owners = $repository->findByScanCodes($tenant, array_values(array_unique($scanCodes)), $lock);
         $locations = $this->locations($tenant, self::distinct(array_map(static fn (ImportRow $r): ?string => $r->location, $active)), $lock);
         $types = $this->deviceTypes($tenant, self::distinct(array_map(static fn (ImportRow $r): ?string => $r->deviceType, $active)), $lock);
+        $specs = $this->specs($tenant, $active, $lock);
 
         /** @var array<string, list<int>> $linesByKey */
         $linesByKey = [];
@@ -165,9 +166,9 @@ final readonly class DeviceImportPlanner
                 if ($row->identifier !== null && ImportWarnings::withoutLeadingZeros($row->identifier->value) !== null) {
                     $digitIdentifiers ??= $this->digitIdentifiers($tenant);
                 }
-                $rows[] = $this->planNew($row, $key, $type, $location, $errors, $digitIdentifiers ?? [], $scanCodeWarnings);
+                $rows[] = $this->planNew($row, $key, $type, $location, $errors, $digitIdentifiers ?? [], $scanCodeWarnings, $specs);
             } else {
-                $rows[] = $this->planUpdate($row, $device, $type, $location, $errors, $scanCodeWarnings);
+                $rows[] = $this->planUpdate($row, $device, $type, $location, $errors, $scanCodeWarnings, $specs);
             }
         }
 
@@ -217,9 +218,15 @@ final readonly class DeviceImportPlanner
      * @param list<string>                                    $errors
      * @param array<string, list<string>>                     $digitIdentifiers ohne führende Nullen => vorhandene Kennungen
      * @param list<string>                                    $scanCodeWarnings Hinweise zum Scan-Code der Zeile
+     * @param array<int, array<string, array{id: int, name: string, active: bool}>> $specs Typ => Name klein => Spezifikation
      */
-    private function planNew(ImportRow $row, ?string $key, ?array $type, ?array $location, array $errors, array $digitIdentifiers, array $scanCodeWarnings): ImportRowPlan
+    private function planNew(ImportRow $row, ?string $key, ?array $type, ?array $location, array $errors, array $digitIdentifiers, array $scanCodeWarnings, array $specs): ImportRowPlan
     {
+        $spec = null;
+        $specText = $row->text(ImportColumn::Spec);
+        if ($specText !== null && $type !== null) {
+            $spec = self::findSpec($specs, $type, $specText, null, $errors);
+        }
         if ($row->deviceType === null) {
             $errors[] = 'Für eine neue Ausrüstung fehlt der Ausrüstungstyp.';
         } elseif ($type !== null && !$type['active']) {
@@ -247,6 +254,7 @@ final readonly class DeviceImportPlanner
             $row->date(ImportColumn::NextInspectionDue),
             $row->text(ImportColumn::Note),
             $row->scanCode(),
+            specId: $spec['id'] ?? null,
         );
 
         $changes = [new ImportChange(ImportColumn::Identifier, null, $row->identifier->value)];
@@ -256,6 +264,12 @@ final readonly class DeviceImportPlanner
         array_push(
             $changes,
             new ImportChange(ImportColumn::DeviceType, null, $type['name']),
+        );
+        if ($spec !== null) {
+            $changes[] = new ImportChange(ImportColumn::Spec, null, $spec['name']);
+        }
+        array_push(
+            $changes,
             new ImportChange(ImportColumn::Location, null, $location['path']),
             new ImportChange(ImportColumn::Status, null, $status->label()),
         );
@@ -290,8 +304,9 @@ final readonly class DeviceImportPlanner
      * @param array{id: int, path: string, active: bool}|null $location
      * @param list<string>                                    $errors
      * @param list<string>                                    $scanCodeWarnings Hinweise zum Scan-Code der Zeile
+     * @param array<int, array<string, array{id: int, name: string, active: bool}>> $specs Typ => Name klein => Spezifikation
      */
-    private function planUpdate(ImportRow $row, Device $device, ?array $type, ?array $location, array $errors, array $scanCodeWarnings): ImportRowPlan
+    private function planUpdate(ImportRow $row, Device $device, ?array $type, ?array $location, array $errors, array $scanCodeWarnings, array $specs): ImportRowPlan
     {
         $identifier = $row->identifier ?? throw new \LogicException('Gerät ohne Nummer zugeordnet.');
         $changes = [];
@@ -313,6 +328,20 @@ final readonly class DeviceImportPlanner
             }
             $fields[DeviceField::DeviceType->value] = [$device->deviceTypeName, $type['name'], $type['id']];
             $changes[] = new ImportChange(ImportColumn::DeviceType, $device->deviceTypeName, $type['name']);
+        }
+
+        // Spezifikation: Spalte vorhanden = übernehmen (leer = keine); ohne Spalte bleibt sie, außer der Typ ändert sich.
+        $typeChanged = $type !== null && $type['id'] !== $device->deviceTypeId;
+        $targetType = $typeChanged ? $type : ['id' => $device->deviceTypeId, 'name' => $device->deviceTypeName, 'active' => true];
+        $specText = $row->has(ImportColumn::Spec) ? $row->text(ImportColumn::Spec) : null;
+        $spec = match (true) {
+            $specText !== null => self::findSpec($specs, $targetType, $specText, $typeChanged ? null : $device->specId, $errors),
+            $row->has(ImportColumn::Spec), $typeChanged => null,
+            default => $device->specId === null ? null : ['id' => $device->specId, 'name' => (string) $device->specName, 'active' => true],
+        };
+        if (($spec['id'] ?? null) !== $device->specId) {
+            $fields[DeviceField::Spec->value] = [$device->specName, $spec['name'] ?? null, $spec['id'] ?? null];
+            $changes[] = new ImportChange(ImportColumn::Spec, $device->specName, $spec['name'] ?? null);
         }
 
         $locationId = null;
@@ -596,6 +625,62 @@ final readonly class DeviceImportPlanner
         }
 
         return $scanCodes;
+    }
+
+    /**
+     * Spezifikationen der genannten Typen (bzw. aller Typen, wenn eine Zeile eine Spezifikation nennt); mit $lock
+     * LOCK IN SHARE MODE (nach den Gerätetypen).
+     *
+     * @param list<ImportRow> $rows
+     *
+     * @return array<int, array<string, array{id: int, name: string, active: bool}>> Typ => Name klein => Spezifikation
+     */
+    private function specs(Tenant $tenant, array $rows, bool $lock): array
+    {
+        $needed = array_filter($rows, static fn (ImportRow $r): bool => $r->text(ImportColumn::Spec) !== null);
+        if ($needed === []) {
+            return [];
+        }
+        $stmt = $this->pdo->prepare(
+            'SELECT id, device_type_id, name, active FROM fe_device_type_specs WHERE tenant_id = ? ORDER BY id'
+            . ($lock ? ' LOCK IN SHARE MODE' : ''),
+        );
+        $stmt->execute([$tenant->id]);
+        $specs = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $specs[(int) $row['device_type_id']][mb_strtolower((string) $row['name'])] = [
+                'id' => (int) $row['id'], 'name' => (string) $row['name'], 'active' => (int) $row['active'] === 1,
+            ];
+        }
+
+        return $specs;
+    }
+
+    /**
+     * Spezifikation des Typs zu einem Namen (ohne Groß- und Kleinschreibung); unbekannt oder deaktiviert (außer
+     * der bisherigen) ergibt einen Fehler und null.
+     *
+     * @param array<int, array<string, array{id: int, name: string, active: bool}>> $specs
+     * @param array{id: int, name: string, active: bool}                         $type
+     * @param list<string>                                                       $errors
+     *
+     * @return array{id: int, name: string, active: bool}|null
+     */
+    private static function findSpec(array $specs, array $type, string $name, ?int $current, array &$errors): ?array
+    {
+        $spec = $specs[$type['id']][mb_strtolower($name)] ?? null;
+        if ($spec === null) {
+            $errors[] = sprintf('Die Spezifikation „%s“ gibt es beim Ausrüstungstyp „%s“ nicht.', $name, $type['name']);
+
+            return null;
+        }
+        if (!$spec['active'] && $spec['id'] !== $current) {
+            $errors[] = sprintf('Die Spezifikation „%s“ ist deaktiviert.', $spec['name']);
+
+            return null;
+        }
+
+        return $spec;
     }
 
     private static function display(ImportRow $row, ImportColumn $column): ?string

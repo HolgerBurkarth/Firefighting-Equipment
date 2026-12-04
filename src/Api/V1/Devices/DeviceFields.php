@@ -47,7 +47,7 @@ final class DeviceFields
     {
         self::rejectUnknown($context, [
             'identifier', 'scan_code', 'device_type_id', 'location_id', 'status', 'serial_number', 'manufacturer',
-            'model', 'procured_on', 'next_inspection_due', 'note', 'comment',
+            'model', 'procured_on', 'next_inspection_due', 'note', 'comment', 'spec_id',
         ]);
 
         return new NewDevice(
@@ -62,6 +62,7 @@ final class DeviceFields
             self::date($context, 'next_inspection_due', self::DUE_SUBJECT),
             DeviceText::field($context->optionalStringField('note'), DeviceField::Note),
             ScanCode::fromString($context->optionalStringField('scan_code')),
+            $context->optionalIntField('spec_id', 1, self::MAX_ID),
         );
     }
 
@@ -85,6 +86,7 @@ final class DeviceFields
                 DeviceField::Identifier => DeviceIdentifier::fromString($context->stringField($field->bodyKey())),
                 DeviceField::ScanCode => ScanCode::fromString($context->optionalStringField($field->bodyKey())),
                 DeviceField::DeviceType => $context->intField($field->bodyKey(), 1, self::MAX_ID),
+                DeviceField::Spec => $context->optionalIntField($field->bodyKey(), 1, self::MAX_ID),
                 DeviceField::ProcuredOn => self::date($context, $field->bodyKey(), $field->subject()),
                 default => DeviceText::field($context->optionalStringField($field->bodyKey()), $field),
             };

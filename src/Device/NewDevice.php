@@ -25,6 +25,8 @@ final readonly class NewDevice
         public ?DeviceDate $nextInspectionDue = null,
         public ?string $note = null,
         public ?ScanCode $scanCode = null,
+        /** Spezifikation des Typs (Maskenverwaltung) */
+        public ?int $specId = null,
     ) {
         if ($status === DeviceStatus::Retired) {
             throw new InvalidDeviceValueException('Eine neue Ausrüstung kann nicht ausgesondert sein.');

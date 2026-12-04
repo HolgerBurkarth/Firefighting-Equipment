@@ -55,7 +55,7 @@ final readonly class DeviceListHandler implements RequestHandler
 
     /**
      * Filter aus den Parametern device_type_id, location_id, include_sublocations, status, q,
-     * include_retired und scan_code (auch für den CSV-Export, DeviceExportHandler).
+     * include_retired, scan_code und spec_id (auch für den CSV-Export, DeviceExportHandler).
      *
      * @throws HttpException 400 invalid_request
      */
@@ -71,6 +71,7 @@ final readonly class DeviceListHandler implements RequestHandler
                 DeviceText::search($query['q'] ?? null),
                 $context->queryFlag('include_retired'),
                 self::scanCode($query['scan_code'] ?? null),
+                $context->queryInt('spec_id', 1, DeviceFields::MAX_ID),
             );
         } catch (DeviceException $e) {
             throw DeviceErrors::http($e);

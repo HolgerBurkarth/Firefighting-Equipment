@@ -52,6 +52,7 @@ final readonly class DeviceRepository
         'identifier' => 'identifier',
         'scan_code' => 'scan_code',
         'device_type' => 'device_type_id',
+        'spec' => 'spec_id',
         'serial_number' => 'serial_number',
         'manufacturer' => 'manufacturer',
         'model' => 'model',
@@ -62,12 +63,13 @@ final readonly class DeviceRepository
     private const string SELECT = 'SELECT d.id, d.identifier, d.scan_code, d.device_type_id, t.name AS type_name, t.single_use AS type_single_use, d.location_id,'
         . ' l.name AS location_name, p.name AS parent_name, d.status, d.serial_number, d.manufacturer, d.model,'
         . ' d.procured_on, d.next_inspection_due, d.note, d.version, d.created_at, d.updated_at,'
-        . ' d.state_changed_at, d.state_version';
+        . ' d.state_changed_at, d.state_version, d.spec_id, s.name AS spec_name';
 
     private const string FROM = ' FROM fe_devices d'
         . ' JOIN fe_device_types t ON t.id = d.device_type_id AND t.tenant_id = d.tenant_id'
         . ' JOIN fe_locations l ON l.id = d.location_id AND l.tenant_id = d.tenant_id'
         . ' LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = d.tenant_id'
+        . ' LEFT JOIN fe_device_type_specs s ON s.id = d.spec_id AND s.tenant_id = d.tenant_id'
         . ' WHERE d.tenant_id = ?';
 
     /**
@@ -295,18 +297,22 @@ final readonly class DeviceRepository
         return $this->transaction(function () use ($tenant, $userId, $device, $comment): int {
             $this->lockActiveLocation($tenant, $device->locationId);
             $this->lockActiveDeviceType($tenant, $device->deviceTypeId);
+            if ($device->specId !== null) {
+                $this->lockSpec($tenant, $device->deviceTypeId, $device->specId, null);
+            }
 
             try {
                 $this->pdo->prepare(
-                    'INSERT INTO fe_devices (tenant_id, identifier, scan_code, device_type_id, location_id, status, serial_number,'
+                    'INSERT INTO fe_devices (tenant_id, identifier, scan_code, device_type_id, spec_id, location_id, status, serial_number,'
                     . ' manufacturer, model, procured_on, next_inspection_due, note, version, state_changed_at, state_version,'
                     . ' created_at, updated_at)'
-                    . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+                    . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
                 )->execute([
                     $tenant->id,
                     $device->identifier->value,
                     $device->scanCode?->value,
                     $device->deviceTypeId,
+                    $device->specId,
                     $device->locationId,
                     $device->status->value,
                     $device->serialNumber,
@@ -353,6 +359,9 @@ final readonly class DeviceRepository
 
             /** @var array<string, array{?string, ?string, int|string|null}> $changed Feld => [alt, neu, Spaltenwert] */
             $changed = [];
+            $typeId = $changes->has(DeviceField::DeviceType) ? (int) $changes->deviceTypeId() : $current->deviceTypeId;
+            // Spezifikation mit gleichem Namen an einem anderen Typ: nur die Spalte, kein Eintrag (alt = neu).
+            $silentSpec = false;
             foreach (DeviceField::cases() as $field) {
                 if (!$changes->has($field)) {
                     continue;
@@ -361,22 +370,34 @@ final readonly class DeviceRepository
                     DeviceField::Identifier => [$changes->identifier()?->value, $changes->identifier()?->value],
                     DeviceField::ScanCode => [$changes->scanCode()?->value, $changes->scanCode()?->value],
                     DeviceField::DeviceType => $this->newDeviceType($tenant, $current, (int) $changes->deviceTypeId()),
+                    DeviceField::Spec => $this->newSpec($tenant, $current, $typeId, $changes->specId()),
                     DeviceField::ProcuredOn => [$changes->procuredOn()?->value, $changes->procuredOn()?->value],
                     default => [$changes->text($field), $changes->text($field)],
                 };
                 $old = $current->fieldText($field);
                 if ($old !== $new) {
                     $changed[$field->value] = [$old, $new, $column];
+                } elseif ($field === DeviceField::Spec && $column !== $current->specId) {
+                    $silentSpec = true;
                 }
             }
-            if ($changed === []) {
+            // Anderer Typ ohne Angabe der Spezifikation: die bisherige passt nicht mehr und wird entfernt.
+            if ($typeId !== $current->deviceTypeId && !$changes->has(DeviceField::Spec) && $current->specId !== null) {
+                $changed[DeviceField::Spec->value] = [$current->specName, null, null];
+            }
+            if ($changed === [] && !$silentSpec) {
                 return $id;
             }
 
-            $set = implode(', ', array_map(static fn (string $f): string => self::COLUMNS[$f] . ' = ?', array_keys($changed)));
+            $columns = array_column($changed, 2);
+            $set = array_map(static fn (string $f): string => self::COLUMNS[$f] . ' = ?', array_keys($changed));
+            if ($silentSpec) {
+                $set[] = 'spec_id = ?';
+                $columns[] = $changes->specId();
+            }
             try {
-                $this->pdo->prepare('UPDATE fe_devices SET ' . $set . ', version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
-                    ->execute([...array_column($changed, 2), $id, $tenant->id]);
+                $this->pdo->prepare('UPDATE fe_devices SET ' . implode(', ', $set) . ', version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
+                    ->execute([...$columns, $id, $tenant->id]);
             } catch (\PDOException $e) {
                 $identifier = $changes->identifier();
                 $scanCode = $changes->scanCode();
@@ -881,6 +902,9 @@ final readonly class DeviceRepository
             $typeId = $reinstatement->deviceTypeId ?? $current->deviceTypeId;
             if ($typeId !== $current->deviceTypeId) {
                 $changed[DeviceField::DeviceType->value] = [$current->deviceTypeName, $this->lockActiveDeviceType($tenant, $typeId), $typeId];
+                if ($current->specId !== null) {
+                    $changed[DeviceField::Spec->value] = [$current->specName, null, null];
+                }
             } else {
                 [$typeName, $active] = $this->lockDeviceType($tenant, $typeId);
                 if (!$active) {
@@ -1047,6 +1071,49 @@ final readonly class DeviceRepository
     }
 
     /**
+     * Neue Spezifikation für updateFields(): null = keine; unverändert (gleicher Typ) ohne Zugriff, sonst geprüft.
+     *
+     * @return array{?string, ?int} [Name für die Historie, Spaltenwert]
+     */
+    private function newSpec(Tenant $tenant, Device $current, int $typeId, ?int $specId): array
+    {
+        if ($specId === null) {
+            return [null, null];
+        }
+        if ($specId === $current->specId && $typeId === $current->deviceTypeId) {
+            return [$current->specName, $specId];
+        }
+
+        return [$this->lockSpec($tenant, $typeId, $specId, $current->specId), $specId];
+    }
+
+    /**
+     * Liest die Spezifikation mit LOCK IN SHARE MODE: Sie muss zum Typ gehören und aktiv sein (eine deaktivierte
+     * nur, wenn die Ausrüstung sie schon hat, $keep).
+     *
+     * @return string Name der Spezifikation
+     *
+     * @throws InvalidDeviceValueException  unbekannt, fremd oder von einem anderen Typ
+     * @throws DeviceRuleViolationException deaktiviert
+     */
+    private function lockSpec(Tenant $tenant, int $typeId, int $specId, ?int $keep): string
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT name, active FROM fe_device_type_specs WHERE id = ? AND tenant_id = ? AND device_type_id = ? LOCK IN SHARE MODE',
+        );
+        $stmt->execute([$specId, $tenant->id, $typeId]);
+        $spec = $stmt->fetch();
+        if (!is_array($spec)) {
+            throw new InvalidDeviceValueException('Diese Spezifikation gibt es beim Ausrüstungstyp der Ausrüstung nicht.');
+        }
+        if ((int) $spec['active'] !== 1 && $specId !== $keep) {
+            throw DeviceRuleViolationException::specInactive((string) $spec['name']);
+        }
+
+        return (string) $spec['name'];
+    }
+
+    /**
      * @return string Name des Gerätetyps
      *
      * @throws InvalidDeviceValueException  unbekannt oder fremd
@@ -1151,12 +1218,16 @@ final readonly class DeviceRepository
         if ($filter->search !== null) {
             // scan_code ist binär; die Suche bleibt wie bei den anderen Feldern ohne Groß- und Kleinschreibung.
             $where .= ' AND (d.identifier LIKE ? OR d.scan_code COLLATE utf8mb4_unicode_ci LIKE ? OR d.serial_number LIKE ?'
-                . ' OR d.manufacturer LIKE ? OR d.model LIKE ?)';
-            array_push($params, ...array_fill(0, 5, '%' . addcslashes($filter->search, '\\%_') . '%'));
+                . ' OR d.manufacturer LIKE ? OR d.model LIKE ? OR s.name LIKE ?)';
+            array_push($params, ...array_fill(0, 6, '%' . addcslashes($filter->search, '\\%_') . '%'));
         }
         if ($filter->scanCode !== null) {
             $where .= ' AND d.scan_code = ?';
             $params[] = $filter->scanCode->value;
+        }
+        if ($filter->specId !== null) {
+            $where .= ' AND d.spec_id = ?';
+            $params[] = $filter->specId;
         }
 
         return [$where, $params];
@@ -1234,6 +1305,8 @@ final readonly class DeviceRepository
             self::utc((string) $row['state_changed_at']),
             (int) $row['state_version'],
             (int) $row['type_single_use'] === 1,
+            $row['spec_id'] === null ? null : (int) $row['spec_id'],
+            $row['spec_name'] === null ? null : (string) $row['spec_name'],
         );
     }
 

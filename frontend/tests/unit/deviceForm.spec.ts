@@ -121,11 +121,23 @@ describe('Bearbeiten', () => {
         version: 3,
     });
 
+    it('Spezifikation: geändert gesendet, beim Typwechsel leert sie der Server', () => {
+        const masked = detail(7, { spec: { id: 11, name: 'Maskenbrille' } });
+        const form = editFormFromDevice(masked);
+        expect(form.specId).toBe(11);
+        expect(editFormChanges(masked, { ...form, specId: 12 })).toEqual({ specId: 12 });
+        expect(editFormChanges(masked, { ...form, specId: null })).toEqual({ specId: null });
+        expect(editFormChanges(masked, { ...form, deviceTypeId: 2, specId: null })).toEqual({
+            deviceTypeId: 2,
+        });
+    });
+
     it('ohne Änderung nichts zu senden', () => {
         const form = editFormFromDevice(device);
         expect(form).toEqual({
             identifier: 'M5',
             deviceTypeId: 1,
+            specId: null,
             serialNumber: 'SN-5',
             manufacturer: 'Dräger',
             model: '',

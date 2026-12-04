@@ -14,6 +14,8 @@ enum DeviceField: string
     case Identifier = 'identifier';
     case ScanCode = 'scan_code';
     case DeviceType = 'device_type';
+    /** Spezifikation des Typs (Maskenverwaltung); im Body spec_id, in der Historie ihr Name */
+    case Spec = 'spec';
     case SerialNumber = 'serial_number';
     case Manufacturer = 'manufacturer';
     case Model = 'model';
@@ -25,7 +27,11 @@ enum DeviceField: string
      */
     public function bodyKey(): string
     {
-        return $this === self::DeviceType ? 'device_type_id' : $this->value;
+        return match ($this) {
+            self::DeviceType => 'device_type_id',
+            self::Spec => 'spec_id',
+            default => $this->value,
+        };
     }
 
     /**
@@ -37,6 +43,7 @@ enum DeviceField: string
             self::Identifier => 'Nummer',
             self::ScanCode => 'Scan-Code',
             self::DeviceType => 'Ausrüstungstyp',
+            self::Spec => 'Spezifikation',
             self::SerialNumber => 'Seriennummer',
             self::Manufacturer => 'Hersteller',
             self::Model => 'Modell',
@@ -54,6 +61,7 @@ enum DeviceField: string
             self::Identifier => 'Die Nummer',
             self::ScanCode => 'Der Scan-Code',
             self::DeviceType => 'Der Ausrüstungstyp',
+            self::Spec => 'Die Spezifikation',
             self::SerialNumber => 'Die Seriennummer',
             self::Manufacturer => 'Der Hersteller',
             self::Model => 'Das Modell',

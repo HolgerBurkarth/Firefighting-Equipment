@@ -33,8 +33,11 @@ import {
     renameDeviceType as postDeviceTypeName,
     setDeviceTypeActive as postDeviceTypeActive,
     setDeviceTypeSingleUse as postDeviceTypeSingleUse,
+    createDeviceSpec,
+    updateDeviceSpec,
     type DeviceType,
 } from '../api/deviceTypes';
+import type { SpecOperation } from './deviceSpecs';
 import { fetchInspectionOverview, type InspectionOverview } from '../api/inspections';
 import { postLend, postProcessReturns, type LendRequest } from '../api/loans';
 import { postBack, postToWorkshop } from '../api/maintenance';
@@ -232,6 +235,27 @@ export async function setDeviceTypeSingleUse(
     singleUse: boolean,
 ): Promise<ApiResult<DeviceType>> {
     return afterMasterDataChange(await postDeviceTypeSingleUse(id, singleUse), deviceTypeStore);
+}
+
+/**
+ * Spezifikationen eines Typs speichern (Maskenverwaltung, M1): nacheinander, beim ersten Fehler Ende
+ * (die schon gesendeten bleiben gespeichert). Danach laden die Listen neu wie bei jeder Änderung.
+ */
+export async function saveDeviceSpecs(
+    typeId: number,
+    operations: readonly SpecOperation[],
+): Promise<ApiResult<DeviceType> | null> {
+    let last: ApiResult<DeviceType> | null = null;
+    for (const operation of operations) {
+        last =
+            operation.kind === 'create'
+                ? await createDeviceSpec(typeId, operation.name, operation.requiresRelease)
+                : await updateDeviceSpec(typeId, operation.id, operation.change);
+        if (!last.ok) {
+            break;
+        }
+    }
+    return last === null ? null : afterMasterDataChange(last, deviceTypeStore);
 }
 
 /**

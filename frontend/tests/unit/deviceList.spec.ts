@@ -26,6 +26,7 @@ describe('Filter in der Adresse', () => {
         const query = {
             suche: 'M1',
             typ: '3',
+            spezifikation: '7',
             standort: '10',
             status: 'maintenance,defective',
             ausgesonderte: '1',
@@ -36,6 +37,7 @@ describe('Filter in der Adresse', () => {
         expect(parsed).toEqual({
             q: 'M1',
             deviceTypeId: 3,
+            specId: 7,
             locationId: 10,
             statuses: ['maintenance', 'defective'],
             showRetired: true,

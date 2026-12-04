@@ -18,6 +18,9 @@ const entries = computed<{ label: string; value: string | null; multiline?: bool
         value: props.device.scanCode === null ? null : scanCodeDisplay(props.device.scanCode),
     },
     { label: 'Ausrüstungstyp', value: props.device.deviceType.name },
+    ...(props.device.spec === undefined
+        ? []
+        : [{ label: 'Spezifikation', value: props.device.spec.name }]),
     { label: 'Seriennummer', value: props.device.serialNumber },
     { label: 'Hersteller', value: props.device.manufacturer },
     { label: 'Modell', value: props.device.model },

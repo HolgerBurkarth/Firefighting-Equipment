@@ -24,6 +24,7 @@ final class DeviceJson
             'identifier' => $device->identifier->value,
             'scan_code' => $device->scanCode?->value,
             'device_type' => ['id' => $device->deviceTypeId, 'name' => $device->deviceTypeName, 'single_use' => $device->deviceTypeSingleUse],
+            'spec' => $device->specId === null ? null : ['id' => $device->specId, 'name' => $device->specName],
             'location' => ['id' => $device->locationId, 'name' => $device->locationName, 'path' => $device->locationPath()],
             'status' => $device->status->value,
             'status_label' => $device->status->label(),

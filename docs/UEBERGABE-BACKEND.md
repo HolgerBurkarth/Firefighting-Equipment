@@ -8,6 +8,30 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-04 – „Spezifikation je Ausrüstungstyp (Maskenverwaltung, M1)“
+
+Anmerkung Phil (Immendingen, 04.12.2026), Plan `docs/PLAN-MASKEN.md`, Entscheidung Holger F1 (Werte je Ausrüstungstyp). Nur
+Erweiterungen; `ClientApi` unverändert:
+
+- Migrationen 0067 `fe_device_type_specs` (je Typ: `name` je Typ eindeutig ohne Groß-/Kleinschreibung, höchstens 50 Zeichen,
+  `requires_release`, `active`), 0068 `fe_devices.spec_id` (Fremdschlüssel `(spec_id, tenant_id, device_type_id)`: nur eine
+  Spezifikation des eigenen Typs), 0069 CHECK der Felder von `field_changed` um `spec` und `assigned_to` (für M3) erweitert.
+- `POST device-types/{id}/specs {name, requires_release?}` → 201 und `POST device-types/{id}/specs/{spec} {name?,
+  requires_release?, active?}` (mindestens eines; `device_types` Ändern). Antwort `{device_type}`; jeder Typ hat zusätzlich
+  `specs [{id, name, requires_release, active}]` (natürlich nach Name). Name vergeben 409 `name_taken`, Spezifikation eines
+  anderen Typs bzw. fremd 404.
+- Ausrüstung: `spec {id, name}|null` in jeder Antwort (Liste, Einzelansicht, `inspection-due`); `POST devices` und `POST
+  devices/{id}/fields` nehmen `spec_id` (Feldregel `device.edit`; anderer Typ oder unbekannt 400, deaktiviert 409, eine schon
+  gesetzte deaktivierte darf bleiben, `null` leert). Ein Typwechsel (auch beim Wiederaufnehmen und im Import) leert sie, eigener
+  Eintrag `field_changed` mit Feld `spec` (Bezeichnung „Spezifikation“). `GET devices` und `devices/export`: Filter `spec_id`,
+  `q` sucht auch im Namen der Spezifikation.
+- CSV: Spalte „Spezifikation“ nach „Ausrüstungstyp“ (Export und Import; Import über den Namen innerhalb des Typs der Zeile, leer =
+  keine, ohne Spalte unverändert; unbekannt bzw. deaktiviert = Fehler der Zeile); „Gültige Werte“ nennt sie je Typ.
+- Claude: `specification` in der Ausrüstung, wenn gesetzt.
+- Tests `DeviceSpecTest`, `DeviceImportSpecTest`, angepasst `DeviceExportTest`, `DeviceImportFileTest`,
+  `DeviceImportPreviewTest`, `DeviceImportTemplateTest`, `DeviceTypeEndpointsTest`, `TenantRoutePermissionsTest`,
+  `DeviceStatusTest`. CLAUDE.md: "Standorte und Geräte", Spezifikation.
+
 ## 2026-12-01 – „Enter mit einem Teil der Nummer nimmt den einzigen Treffer (Verleihen, Rückgabe)“
 
 - `POST returns/suggest`: jeder Vorschlag hat zusätzlich `tier` (1 Nummer bzw. Scan-Code genau, 2 eine Zahl der Nummer genau,
