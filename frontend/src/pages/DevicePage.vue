@@ -34,6 +34,8 @@ import {
     MIN_DEFECT_COMMENT_LENGTH,
     normalizeComment,
     setBookingNotice,
+    collectionLocationIds,
+    COLLECTION_READY_HINT,
     workshopLocationIds,
     WORKSHOP_READY_HINT,
 } from '../data/booking';
@@ -141,14 +143,28 @@ const changesStatus = computed(
  * Standort): „einsatzbereit“ ist dann gesperrt (01.12.2026); fertig meldet „Fertig gewartet“ auf „Wartung“.
  */
 const workshops = computed(() => workshopLocationIds(locationStore.state.locations ?? []));
-const intoWorkshop = computed(
-    () =>
+const collections = computed(() => collectionLocationIds(locationStore.state.locations ?? []));
+function into(ids: ReadonlySet<number>): boolean {
+    return (
         device.value !== null &&
         changesLocation.value &&
         locationId.value !== null &&
-        workshops.value.has(locationId.value) &&
-        !workshops.value.has(device.value.location.id),
+        ids.has(locationId.value) &&
+        !ids.has(device.value.location.id)
+    );
+}
+/**
+ * Hinweis, warum „einsatzbereit“ gesperrt ist: Werkstatt (01.12.2026) bzw. Sammelstelle (Maskenverwaltung, M2);
+ * `null` = frei.
+ */
+const readyBlock = computed(() =>
+    into(workshops.value)
+        ? WORKSHOP_READY_HINT
+        : into(collections.value)
+          ? COLLECTION_READY_HINT
+          : null,
 );
+const intoWorkshop = computed(() => readyBlock.value !== null);
 /** „in Wartung“ wurde beim Wählen der Werkstatt vorbelegt (nicht vom Nutzer). */
 let presetMaintenance = false;
 watch(intoWorkshop, (value) => {
@@ -738,12 +754,12 @@ async function submit(
                         </button>
                     </div>
                     <p
-                        v-if="intoWorkshop"
+                        v-if="readyBlock !== null"
                         id="workshop-hint"
                         class="workshop-hint"
                         data-testid="workshop-hint"
                     >
-                        {{ WORKSHOP_READY_HINT }}
+                        {{ readyBlock }}
                     </p>
                 </section>
 

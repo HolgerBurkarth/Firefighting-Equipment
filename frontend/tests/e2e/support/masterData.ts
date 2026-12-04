@@ -313,7 +313,7 @@ export function deviceTypeServer(
                 const index = specs.findIndex((spec) => spec.id === Number(match[2]));
                 const spec = specs[index];
                 if (spec === undefined) {
-                    throw new Error(`Spezifikation ${String(match[2])} fehlt`);
+                    throw new Error(`Spezifikation ${match[2]} fehlt`);
                 }
                 specs[index] = {
                     ...spec,

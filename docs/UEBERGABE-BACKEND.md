@@ -8,6 +8,17 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-04 – „Sammelstelle: „einsatzbereit“ beim Hineinbuchen gesperrt (Maskenverwaltung, M2a)“
+
+- Was: Wie bei der Werkstatt (01.12.2026) gilt jetzt auch für Standorte mit der Aufgabe Sammelstelle (`collection`)
+  samt Fächern: Eine Buchung, die Ausrüstung von außerhalb hineinbringt, darf nicht „einsatzbereit“ sein.
+  `POST devices/{id}/state` und `devices/bulk/state` (je Eintrag) → 409 `rule_violation` mit
+  `DeviceRepository::COLLECTION_READY_MESSAGE`; offline (`occurred_at`) wird „einsatzbereit“ zu „benutzt“, bei einer
+  Sammelstelle, die nur Defekte annimmt (`collection_accepts = defective`), zu „defekt“. Innerhalb der Sammelstelle
+  (Fach, Status) gilt die Regel nicht. Code: `DeviceRepository::intoTask` ersetzt `intoWorkshop`.
+- Warum: Anmerkung Phil (Immendingen): in die Sammelstelle kommt nur Benutztes oder Defektes.
+- Tests: `MaintenanceTest` (online, Sammelaktion, offline, innerhalb), Browser `booking.spec.ts`.
+
 ## 2026-12-04 – „Spezifikation je Ausrüstungstyp (Maskenverwaltung, M1)“
 
 Anmerkung Phil (Immendingen, 04.12.2026), Plan `docs/PLAN-MASKEN.md`, Entscheidung Holger F1 (Werte je Ausrüstungstyp). Nur

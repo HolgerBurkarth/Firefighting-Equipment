@@ -6,6 +6,7 @@ namespace FirefightingEquipment\Tests\Integration\Device;
 
 use FirefightingEquipment\Api\V1\Maintenance\MaintenanceListHandler;
 use FirefightingEquipment\Api\V1\Maintenance\MaintenanceMoveHandler;
+use FirefightingEquipment\Device\DeviceRepository;
 use FirefightingEquipment\Permission\Area;
 use PHPUnit\Framework\Attributes\CoversClass;
 
@@ -229,6 +230,47 @@ final class MaintenanceTest extends DeviceApiTestCase
         $device = self::json($response)['device'];
         self::assertSame([$this->workshop, 'maintenance'], [$device['location']['id'], $device['status']]);
         self::assertSame('applied', self::json($response)['result']['outcome']);
+    }
+
+    public function testReadyIsRejectedWhenBookedIntoTheCollectionButAllowedWithin(): void
+    {
+        $this->enableTasks();
+        $a = $this->createViaApi('A-1');
+
+        foreach ([['location_id' => $this->collection], ['location_id' => $this->collectionBox, 'status' => 'ready']] as $body) {
+            $response = $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $a['version'], ...$body]);
+            self::assertSame(409, $response->statusCode(), json_encode($body, JSON_THROW_ON_ERROR));
+            self::assertSame(DeviceRepository::COLLECTION_READY_MESSAGE, self::json($response)['message']);
+        }
+        $bulk = self::json($this->api('POST', 'devices/bulk/state', ['devices' => [['id' => $a['id'], 'version' => $a['version'], 'location_id' => $this->collection]]]));
+        self::assertSame('rule_violation', $bulk['results'][0]['error']['error']);
+
+        $in = self::json($this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $a['version'], 'location_id' => $this->collection, 'status' => 'used']))['device'];
+        self::assertSame([$this->collection, 'used'], [$in['location']['id'], $in['status']]);
+        // Innerhalb der Sammelstelle (ins Fach, Status ändern) gilt die Regel nicht.
+        $moved = self::json($this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $in['version'], 'location_id' => $this->collectionBox]))['device'];
+        $ready = $this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $moved['version'], 'status' => 'ready']);
+        self::assertSame(200, $ready->statusCode(), $ready->body());
+    }
+
+    public function testOfflineBookingOfReadyIntoTheCollectionBecomesUsedOrDefective(): void
+    {
+        $this->enableTasks();
+        $a = $this->createViaApi('A-1');
+        $b = $this->createViaApi('B-2');
+        $offline = fn (array $device, string $ref): array => self::json($this->api('POST', 'devices/' . $device['id'] . '/state', [
+            'version' => $device['version'],
+            'location_id' => $this->collection,
+            'client_ref' => $ref,
+            'occurred_at' => gmdate('Y-m-d\TH:i:s\Z', time() - 60),
+        ]));
+
+        $used = $offline($a, '7d0c1e9a-3b4f-4c2d-9e8f-1a2b3c4d5e70');
+        self::assertSame([$this->collection, 'used', 'applied'], [$used['device']['location']['id'], $used['device']['status'], $used['result']['outcome']]);
+
+        $this->pdo()->prepare("UPDATE fe_locations SET collection_accepts = 'defective' WHERE id = ?")->execute([$this->collection]);
+        $defective = $offline($b, '7d0c1e9a-3b4f-4c2d-9e8f-1a2b3c4d5e71');
+        self::assertSame([$this->collection, 'defective'], [$defective['device']['location']['id'], $defective['device']['status']]);
     }
 
     public function testNothingChangesWithoutTargetOrWithBadBodies(): void

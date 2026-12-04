@@ -544,8 +544,11 @@ final readonly class DeviceRepository
         }
         if ($locationId !== $current->locationId) {
             $this->lockActiveLocation($tenant, $locationId, $change->process);
-            if ($status === DeviceStatus::Ready && $this->intoWorkshop($tenant, $current->locationId, $locationId)) {
-                throw DeviceRuleViolationException::because(self::WORKSHOP_READY_MESSAGE);
+            if ($status === DeviceStatus::Ready) {
+                $into = $this->intoTask($tenant, $current->locationId, $locationId);
+                if ($into !== null) {
+                    throw DeviceRuleViolationException::because($into['task'] === 'workshop' ? self::WORKSHOP_READY_MESSAGE : self::COLLECTION_READY_MESSAGE);
+                }
             }
         }
 
@@ -609,9 +612,17 @@ final readonly class DeviceRepository
 
         $locationId = $change->locationId ?? $current->locationId;
         $status = $change->status ?? $current->status;
-        // Offline gebucht: „Wirklichkeit gewinnt“, aber in der Werkstatt ist nichts einsatzbereit (01.12.2026).
-        if ($status === DeviceStatus::Ready && $locationId !== $current->locationId && $this->intoWorkshop($tenant, $current->locationId, $locationId)) {
-            $status = DeviceStatus::Maintenance;
+        // Offline gebucht: „Wirklichkeit gewinnt“, aber in der Werkstatt (01.12.2026) und in der Sammelstelle (04.12.2026)
+        // ist nichts einsatzbereit: Werkstatt → in Wartung, Sammelstelle → benutzt (nimmt sie nur Defekte an: defekt).
+        if ($status === DeviceStatus::Ready && $locationId !== $current->locationId) {
+            $into = $this->intoTask($tenant, $current->locationId, $locationId);
+            if ($into !== null) {
+                $status = match (true) {
+                    $into['task'] === 'workshop' => DeviceStatus::Maintenance,
+                    $into['accepts'] === 'defective' => DeviceStatus::Defective,
+                    default => DeviceStatus::Used,
+                };
+            }
         }
         if ($locationId === $current->locationId && $status === $current->status) {
             return [BookingOutcome::Unchanged, null, null, null];
@@ -937,21 +948,38 @@ final readonly class DeviceRepository
      * aus einem Standort außerhalb dieser Werkstatt; 01.12.2026). Innerhalb der Werkstatt bleibt „Fertig gewartet“
      * (einsatzbereit, Standort bleibt) erlaubt.
      */
-    private function intoWorkshop(Tenant $tenant, int $fromId, int $toId): bool
+    public const string COLLECTION_READY_MESSAGE = 'In die Sammelstelle kommt Ausrüstung nur „benutzt“, „defekt“ oder „in Wartung“, nicht „einsatzbereit“.';
+
+    /**
+     * Die Buchung bringt die Ausrüstung IN eine Werkstatt oder Sammelstelle (Standort der Ebene 1 mit der Aufgabe
+     * `workshop` bzw. `collection` oder eines seiner Fächer, aus einem Standort außerhalb dieses Standorts; Werkstatt
+     * 01.12.2026, Sammelstelle 04.12.2026, Anmerkungen Phil). Innerhalb bleibt alles erlaubt (z. B. „Fertig gewartet“).
+     *
+     * @return array{task: 'workshop'|'collection', accepts: ?string}|null
+     */
+    private function intoTask(Tenant $tenant, int $fromId, int $toId): ?array
     {
         $stmt = $this->pdo->prepare(
-            "SELECT l.id, COALESCE(IF(l.task = 'workshop', l.id, NULL), IF(p.task = 'workshop', p.id, NULL)) AS workshop"
+            "SELECT l.id, IF(l.task IN ('workshop', 'collection'), l.id, IF(p.task IN ('workshop', 'collection'), p.id, NULL)) AS target,"
+            . " IF(l.task IN ('workshop', 'collection'), l.task, p.task) AS task,"
+            . " IF(l.task IN ('workshop', 'collection'), l.collection_accepts, p.collection_accepts) AS accepts"
             . ' FROM fe_locations l LEFT JOIN fe_locations p ON p.id = l.parent_id AND p.tenant_id = l.tenant_id'
             . ' WHERE l.tenant_id = ? AND l.id IN (?, ?)',
         );
         $stmt->execute([$tenant->id, $fromId, $toId]);
-        $workshops = [];
+        $rows = [];
         foreach ($stmt->fetchAll() as $row) {
-            $workshops[(int) $row['id']] = $row['workshop'] === null ? null : (int) $row['workshop'];
+            $rows[(int) $row['id']] = $row;
         }
-        $target = $workshops[$toId] ?? null;
+        $to = $rows[$toId] ?? null;
+        if ($to === null || $to['target'] === null) {
+            return null;
+        }
+        if (($rows[$fromId]['target'] ?? null) !== null && (int) $rows[$fromId]['target'] === (int) $to['target']) {
+            return null;
+        }
 
-        return $target !== null && ($workshops[$fromId] ?? null) !== $target;
+        return ['task' => $to['task'] === 'workshop' ? 'workshop' : 'collection', 'accepts' => $to['accepts'] === null ? null : (string) $to['accepts']];
     }
 
     /**
