@@ -43,3 +43,8 @@ Entscheidungen Holger (04.12.2026):
    Dashboard. Tests.
 3. **Abschluss**: CLAUDE.md, `docs/UEBERGABE-BACKEND.md`, Anleitungen, Push, CI, Deploy, Live-Test in der
    Test-Stadt, Antwort an Phil.
+
+## Stand
+
+- 04.12.2026: Schritte 1 und 2 umgesetzt (Commits „Verleih außer Haus und verliehen (Backend)“, „Verleih außer Haus und
+  Unterwegs (App)“); Kamera-Scan der Rückgabe mit QR-Code und GS1-DataMatrix per Browser-Test geprüft (funktioniert).
