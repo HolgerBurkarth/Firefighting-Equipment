@@ -346,6 +346,41 @@ describe('BookingQueue', () => {
         expect(await db.get('queue', 'test:7')).toEqual(newer);
     });
 
+    it('eine Buchung während des Ladens geht nicht verloren (Firefox, 04.12.2026)', async () => {
+        const db = new MemoryDb();
+        const older = { ...booking({ clientRef: 'c'.repeat(8) + '-2222-4222-8222-222222222222' }) };
+        await db.put('queue', 'test:7', {
+            format: QUEUE_FORMAT,
+            bookings: [{ ...older, state: 'waiting' }],
+        });
+        let release = (): void => undefined;
+        const slow = Object.assign(Object.create(db) as MemoryDb, {
+            get: async (store: 'queue', key: string) => {
+                await new Promise<void>((resolve) => {
+                    release = resolve;
+                });
+                return db.get(store, key);
+            },
+        });
+        const { q } = queue([], slow);
+        const using = q.use('test:7');
+        const adding = q.add(booking());
+        release();
+        await using;
+        expect(await adding).toBe(true);
+        expect(q.state.bookings.map((b) => b.clientRef)).toEqual([
+            older.clientRef,
+            booking().clientRef,
+        ]);
+        expect(await db.get('queue', 'test:7')).toEqual({
+            format: QUEUE_FORMAT,
+            bookings: [
+                expect.objectContaining({ clientRef: older.clientRef }),
+                expect.objectContaining({ clientRef: booking().clientRef }),
+            ],
+        });
+    });
+
     it('je Konto getrennt; eine unterbrochene Sendung wartet wieder; Löschen beim Abmelden', async () => {
         const db = new MemoryDb();
         await db.put('queue', 'test:7', {
