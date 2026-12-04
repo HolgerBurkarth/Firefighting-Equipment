@@ -1,6 +1,6 @@
 # Plan: Maskenverwaltung (Anmerkungen Phil, 04.12.2026)
 
-Stand: Entwurf, Rückfragen an Holger offen (siehe unten). Quelle: Mail „NEUE Änderungen“ von Phil vom 04.12.2026.
+Stand: umgesetzt (M1–M5, live seit 04.12.2026, Build `c676650dea74`; Live-Test `docs/frontend/LIVETEST-MASKEN.md`). Quelle: Mail „NEUE Änderungen“ von Phil vom 04.12.2026.
 
 ## Ausgangslage im Code
 - Es gibt Konten mit Rollen (Phase 1), aber keine Personalakte und keine Zuordnung Ausrüstung → Person.
