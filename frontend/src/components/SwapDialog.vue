@@ -167,7 +167,7 @@ const summaryText = computed(() => {
     const status = SWAP_OUT_STATUSES.find((entry) => entry.value === outStatus.value);
     return chosen === null || status === undefined
         ? null
-        : `${props.device.identifier}: ${status.label} · ${chosen.identifier} kommt an den Standort.`;
+        : `${props.device.identifier}: ${status.label} · ${chosen.identifier} kommt an den Standort.${transferText(chosen)}`;
 });
 const staleText = computed(() =>
     offlineData.syncedAt === null
@@ -179,6 +179,14 @@ const unsaved = computed(
     () => open.value && (replacementId.value !== null || comment.value.trim() !== ''),
 );
 useUnsavedInput(() => unsaved.value);
+
+/** Geht die Zuordnung an eine Person auf den Ersatz über (gleicher Typ), nennt der Satz die Person (F5). */
+function transferText(chosen: DeviceListItem): string {
+    const person = props.device.assignedTo;
+    return person === undefined || chosen.deviceType.id !== props.device.deviceType.id
+        ? ''
+        : ` Zuordnung geht über: ${chosen.identifier} gehört danach ${person.name}.`;
+}
 
 /** Zweite Zeile einer Ersatz-Zeile: Standort und Wartungsdatum als Unterscheidung (U2). */
 function detailText(entry: DeviceListItem): string {

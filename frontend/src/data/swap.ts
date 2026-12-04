@@ -146,7 +146,11 @@ export function swapCandidates(
         (entry) =>
             entry.id !== device.id &&
             entry.status === 'ready' &&
-            wanted.includes(entry.deviceType.id),
+            wanted.includes(entry.deviceType.id) &&
+            // Gleiche Spezifikation (ohne nur gegen ohne) und keiner anderen Person zugeordnet: sonst lehnt der
+            // Server ab (Tausch seit 04.12.2026).
+            (entry.spec?.id ?? null) === (device.spec?.id ?? null) &&
+            entry.assignedTo === undefined,
     );
     const found =
         query.trim() === '' ? ready : rankDevices(ready, query).map((entry) => entry.device);
