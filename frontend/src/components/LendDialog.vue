@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, useId, watch } from 'vue';
 import type { ApiError } from '../api/client';
 import type { DeviceListItem } from '../api/devices';
-import type { LoanPlace } from '../api/loans';
+import type { LoanPlace, LoanReason } from '../api/loans';
 import { errorMessage } from '../auth/errorMessages';
 import { deviceStore, lendEquipment } from '../data';
 import { MAX_COMMENT_LENGTH } from '../data/booking';
@@ -14,7 +14,10 @@ import {
     lendBestMatches,
     lendProblem,
     lendSuggestions,
+    REASON_MAX_LENGTH,
+    reasonProblem,
     type LendCandidate,
+    type LendKind,
 } from '../data/loans';
 import { useNow } from '../runtime/now';
 import { useUnsavedInput } from '../runtime/unsavedInput';
@@ -32,9 +35,15 @@ import FormDialog from './FormDialog.vue';
  * „Suchen“; im Modus `server` 300 ms nach dem letzten Tastendruck vom Server), Antippen fügt hinzu. „Mit der
  * Kamera scannen“ öffnet den Scanner im Dauer-Modus: jeder gelesene Code kommt in die Liste, das Fenster ist
  * solange verborgen (Eingaben bleiben) und erscheint mit „Fertig“ wieder.
+ *
+ * Seit 04.12.2026 (Wunsch Phil): Gibt es einen Standort „Außer Haus“ (`awayLocation`), wählt man zuerst die Art:
+ * „An einen Standort“ (wie bisher, ohne Grund) oder „Außer Haus“ (Lehrgang, Übung, Reparatur …): dann ist der Grund
+ * Pflicht; die gepflegten Vorschläge (`reasons`) füllen das Feld, freier Text geht immer.
  */
 const props = defineProps<{
     borrowers: readonly LoanPlace[];
+    awayLocation: LoanPlace | null;
+    reasons: readonly LoanReason[];
     borrowerLabel: string;
     returnFocus: HTMLElement | null;
 }>();
@@ -48,6 +57,8 @@ const codeProblem = ref<string | null>(null);
 const codeError = ref<ApiError | null>(null);
 const looking = ref(false);
 const borrowerId = ref('');
+const kind = ref<LendKind>('place');
+const reason = ref('');
 const contact = ref('');
 const due = ref('');
 const comment = ref('');
@@ -99,6 +110,8 @@ watch(open, (value) => {
         codeProblem.value = null;
         codeError.value = null;
         borrowerId.value = '';
+        kind.value = props.borrowers.length === 0 && props.awayLocation !== null ? 'away' : 'place';
+        reason.value = '';
         contact.value = '';
         due.value = '';
         comment.value = '';
@@ -128,8 +141,18 @@ const duePast = computed(() => {
     const date = parseDateInput(due.value);
     return typeof date === 'string' && date < localDateKey(now.value);
 });
+const away = computed(() => kind.value === 'away' && props.awayLocation !== null);
+const activeReasons = computed(() => props.reasons.filter((entry) => entry.active));
+const reasonError = computed(() => (away.value ? reasonProblem(reason.value, true) : null));
 const problem = computed(
-    () => lendProblem(candidates.value, borrowerId.value, contact.value) ?? dueProblem.value,
+    () =>
+        lendProblem(
+            candidates.value,
+            away.value ? String(props.awayLocation?.id ?? '') : borrowerId.value,
+            contact.value,
+        ) ??
+        reasonError.value ??
+        dueProblem.value,
 );
 
 const unsaved = computed(
@@ -138,6 +161,7 @@ const unsaved = computed(
         (open.value &&
             (candidates.value.length > 0 ||
                 code.value.trim() !== '' ||
+                reason.value.trim() !== '' ||
                 contact.value.trim() !== '' ||
                 due.value !== '' ||
                 comment.value.trim() !== '')),
@@ -293,10 +317,13 @@ async function submit(): Promise<void> {
     if (dueDate === undefined) {
         return;
     }
-    const borrower = props.borrowers.find((place) => String(place.id) === borrowerId.value) ?? null;
+    const borrower = away.value
+        ? props.awayLocation
+        : (props.borrowers.find((place) => String(place.id) === borrowerId.value) ?? null);
     if (borrower === null) {
         return;
     }
+    const reasonText = away.value ? reason.value.trim().replace(/\s+/g, ' ') : '';
     progress.value = { done: 0, total: candidates.value.length };
     const contactText = contact.value.trim().replace(/\s+/g, ' ');
     const commentText = comment.value.trim().replace(/\s+/g, ' ');
@@ -307,6 +334,7 @@ async function submit(): Promise<void> {
             ...(contactText !== '' && { contact: contactText }),
             ...(dueDate !== null && { dueBackOn: dueDate }),
             ...(commentText !== '' && { comment: commentText }),
+            ...(reasonText !== '' && { reason: reasonText }),
         },
         (done, total) => {
             progress.value = { done, total };
@@ -407,7 +435,66 @@ async function submit(): Promise<void> {
         </ul>
         <p v-else class="field-hint">Noch keine Ausrüstung hinzugefügt.</p>
 
-        <div class="field">
+        <fieldset v-if="awayLocation !== null" class="field kind" data-testid="lend-kind">
+            <legend class="field-label">Art des Verleihs</legend>
+            <label class="check">
+                <input
+                    v-model="kind"
+                    type="radio"
+                    value="place"
+                    :name="`${id}-kind`"
+                    :disabled="busy || borrowers.length === 0"
+                    data-testid="lend-kind-place"
+                />
+                An einen Standort ({{ borrowerLabel }})
+            </label>
+            <label class="check">
+                <input
+                    v-model="kind"
+                    type="radio"
+                    value="away"
+                    :name="`${id}-kind`"
+                    :disabled="busy"
+                    data-testid="lend-kind-away"
+                />
+                Außer Haus (Lehrgang, Übung, Reparatur …)
+            </label>
+        </fieldset>
+        <div v-if="away" class="field">
+            <label class="field-label" :for="`${id}-reason`">Grund</label>
+            <input
+                :id="`${id}-reason`"
+                v-model="reason"
+                class="input"
+                type="text"
+                autocomplete="off"
+                :maxlength="REASON_MAX_LENGTH"
+                :disabled="busy"
+                :aria-invalid="touched && reasonError !== null"
+                data-testid="lend-reason"
+            />
+            <div
+                v-if="activeReasons.length > 0"
+                class="reason-chips"
+                role="group"
+                aria-label="Vorschläge für den Grund"
+            >
+                <button
+                    v-for="entry in activeReasons"
+                    :key="entry.id"
+                    class="btn btn-small"
+                    type="button"
+                    :aria-pressed="reason.trim() === entry.name"
+                    :disabled="busy"
+                    data-testid="lend-reason-chip"
+                    @click="reason = entry.name"
+                >
+                    {{ entry.name }}
+                </button>
+            </div>
+            <p v-if="touched && reasonError !== null" class="field-error">{{ reasonError }}</p>
+        </div>
+        <div v-else class="field">
             <AppSelect
                 v-model="borrowerId"
                 :label="borrowerLabel"
@@ -454,7 +541,7 @@ async function submit(): Promise<void> {
             />
         </label>
         <p
-            v-if="touched && problem !== null && dueProblem === null"
+            v-if="touched && problem !== null && dueProblem === null && reasonError === null"
             class="field-error"
             role="alert"
         >
@@ -525,6 +612,24 @@ async function submit(): Promise<void> {
 .suggestion .place {
     color: var(--muted);
     font-size: var(--font-size-sm);
+}
+
+.kind {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.reason-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.reason-chips .btn[aria-pressed='true'] {
+    border-color: var(--accent);
+    font-weight: var(--font-weight-semibold);
 }
 
 .scan-button {

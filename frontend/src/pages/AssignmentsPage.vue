@@ -238,7 +238,11 @@ function back(): Promise<unknown> {
                             >
                         </span>
                         <span class="item-sub">{{ device.location.path }}</span>
-                        <StatusBadge :status="device.status" :label="device.statusLabel" />
+                        <StatusBadge
+                            :status="device.status"
+                            :label="device.statusLabel"
+                            :on-loan="device.onLoan === true"
+                        />
                     </RouterLink>
                 </li>
             </ul>

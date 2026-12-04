@@ -40,7 +40,11 @@ withDefaults(
             <!-- Zusatzzeile der Seite, z. B. die Prüffrist. -->
             <slot />
         </span>
-        <StatusBadge :status="device.status" :label="device.statusLabel" />
+        <StatusBadge
+            :status="device.status"
+            :label="device.statusLabel"
+            :on-loan="device.onLoan === true"
+        />
     </component>
 </template>
 

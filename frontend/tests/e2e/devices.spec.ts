@@ -45,6 +45,7 @@ const DEVICES = [
         identifier: 'HRT 2',
         device_type: { id: 3, name: 'Funkgerät' },
         location: { id: 20, name: 'LF 10', path: 'LF 10' },
+        on_loan: true,
     }),
     deviceJson(5, {
         identifier: 'M9',
@@ -182,6 +183,11 @@ test.describe('Ausrüstungsliste (PC)', () => {
         await expect(page.getByTestId('device-row-2').locator('.cell-due')).toContainText(
             'bald fällig',
         );
+        // Verliehen (Wunsch Phil, 04.12.2026): Kennzeichen am Status, nur bei verliehener Ausrüstung.
+        await expect(page.getByTestId('device-row-4').getByTestId('on-loan')).toHaveText(
+            '· verliehen',
+        );
+        await expect(page.getByTestId('on-loan')).toHaveCount(1);
         await expect(page.getByTestId('device-row-4').locator('.cell-due')).toHaveText('–', {
             useInnerText: true,
         });

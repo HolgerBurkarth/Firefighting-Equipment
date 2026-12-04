@@ -22,7 +22,11 @@ defineProps<{
             >
                 <span class="device-number">{{ device.identifier }}</span>
                 <span class="device-type">{{ device.deviceType.name }}</span>
-                <StatusBadge :status="device.status" :label="device.statusLabel" />
+                <StatusBadge
+                    :status="device.status"
+                    :label="device.statusLabel"
+                    :on-loan="device.onLoan === true"
+                />
             </RouterLink>
         </li>
     </ul>

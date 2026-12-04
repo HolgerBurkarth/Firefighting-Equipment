@@ -2968,6 +2968,18 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   `continuous`, das Fenster ist solange verborgen, jeder Code kommt in die Liste, Rückmeldung unter dem Bild, „Fertig“), `src/api/loans.ts`, `src/data/loans.ts`, `lendEquipment` in `src/data/index.ts`,
   Kachel „Verliehen“ im Dashboard (`AdminOverview.loans`, nur mit dem Bereich). „Rückgabe bis“ in der Vergangenheit zeigt
   „Dieses Datum liegt in der Vergangenheit.“ (`due-past`, nur ein Hinweis, G6, 23.11.2026). Tests `loans.spec.ts` (Browser, Unit).
+  App zum Verleih außer Haus (04.12.2026, Wunsch Phil): Gibt es den Standort „Außer Haus“ (`LoanState.awayLocation`), fragt
+  `LendDialog` zuerst die Art (`lend-kind`: „An einen Standort“ / „Außer Haus“; ohne Leihnehmer gleich außer Haus); außer Haus
+  statt der Auswahl des Leihnehmers das Feld „Grund“ (`lend-reason`, Pflicht, `reasonProblem`, höchstens `REASON_MAX_LENGTH` = 100)
+  mit den aktiven Vorschlägen als Knöpfe (`lend-reason-chip`). `LoansPage`: Überschrift „Unterwegs“ (`on-the-road`, Sprunglink
+  ebenso), Gruppen aus `groupLoans` (außer Haus zuerst je Grund, ohne Groß-/Kleinschreibung, „ohne Grund“, dann je Leihnehmer;
+  `LoanGroup.key/title/away`), je Teil „ausgegeben 01.11.2026 · seit 8 Tagen“ (`loan-since`, `lentSinceText`), Abschnitt
+  „Gründe für „Außer Haus““ (`reasons-section`, `LoanReasonsPanel`: anlegen, umbenennen, (de)aktivieren über
+  `createLoanReason`/`updateLoanReason`). Standorte: im Fenster „Bearbeiten“ bei „Ausgeliehen an“ das Kästchen `task-away`, Chip
+  „… · außer Haus“ (`Location.isAway`, nur wenn wahr). Kennzeichen „· verliehen“ (`on-loan`) im `StatusBadge` mit `onLoan`
+  (`DeviceSummary.onLoan` aus `on_loan`) in Liste, Karten, Detail, Standort- und Zuordnungslisten; Dashboard: verliehene zählen
+  nicht als einsatzbereit (`readinessTile`, `notReadyTile` „N verliehen“, `readyOnLoan`). Tests `loans.spec.ts`,
+  `locationTasks.spec.ts`, `devices.spec.ts` (Browser), Unit `loans.spec.ts`, `adminOverview.spec.ts`, `locationsApi.spec.ts`.
 - Rückgabe (Phase 2, P2.6, Runde 9; Plan 3.4): Migrationen 0056 `fe_return_points` (je Standort mit der Aufgabe
   „Rückgabe“ höchstens ein gültiger Schlüssel, nur der SHA-256 gespeichert, `revoked_at`), 0057 Aktion
   `public_return` in `fe_auth_attempts`, 0058 `fe_device_events.user_id` darf NULL sein und `actor_name`

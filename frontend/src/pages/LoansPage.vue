@@ -15,13 +15,21 @@ import { currentPermissions } from '../auth/session';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import ErrorNotice from '../components/ErrorNotice.vue';
 import LendDialog from '../components/LendDialog.vue';
+import LoanReasonsPanel from '../components/LoanReasonsPanel.vue';
 import QrCode from '../components/QrCode.vue';
 import ReturnPoster from '../components/ReturnPoster.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { processReturns } from '../data';
 import { bulkCounts, bulkErrorText, bulkResultText, type BulkRun } from '../data/deviceBulk';
 import { changeTimeText } from '../data/changeTime';
-import { dueText, groupLoans, loansSummary, returnAddress, returnLink } from '../data/loans';
+import {
+    dueText,
+    groupLoans,
+    lentSinceText,
+    loansSummary,
+    returnAddress,
+    returnLink,
+} from '../data/loans';
 import { useNow } from '../runtime/now';
 import { copyText } from '../runtime/share';
 import { tenantState } from '../runtime/tenantState';
@@ -31,6 +39,10 @@ import { useUnsavedInput } from '../runtime/unsavedInput';
  * Seite „Verleih“ (Phase 2, P2.5; Mockup „Verleih“): die offenen Verleihe nach Leihnehmer mit
  * Ansprechpartner und „Rückgabe bis“ (überfällig rot), und „Verleihen …“ für neue Verleihe. Die Rückgabe
  * bucht der Ablauf „Rückgabe“ (P2.6); wer eine Ausrüstung von Hand zurückbucht, beendet den Verleih.
+ *
+ * Seit 04.12.2026 (Wunsch Phil): Übersicht „Unterwegs“ – außer Haus nach Grund, sonst nach Leihnehmer, je Ausrüstung
+ * „ausgegeben … · seit N Tagen“; rot nur bei überschrittenem „Rückgabe bis“. Darunter die Gründe für den Verleih
+ * außer Haus (nur, wenn es den Standort „Außer Haus“ gibt).
  */
 const canLend = computed(() => allows(currentPermissions.value, 'loans', 'write'));
 const now = useNow();
@@ -72,7 +84,15 @@ const hasReturnLocations = computed(
 const hasCollectionPlaces = computed(
     () => state.value?.returns.some((place) => place.kind === 'collection') ?? false,
 );
-const lendPossible = computed(() => (state.value?.borrowers.length ?? 0) > 0);
+const lendPossible = computed(
+    () => (state.value?.borrowers.length ?? 0) > 0 || (state.value?.awayLocation ?? null) !== null,
+);
+const reasonNotice = ref<string | null>(null);
+
+function onReasonsChanged(message: string): void {
+    reasonNotice.value = message;
+    void load();
+}
 
 // --- Rückgabe (P2.6): Aushang der Rückgabestellen und „Rückgaben bearbeiten“ ---
 
@@ -318,7 +338,7 @@ function printPoster(): void {
             data-testid="loan-jumps"
         >
             <button class="btn" type="button" data-testid="jump-loans" @click="jump('loan-top')">
-                Verliehen
+                Unterwegs
             </button>
             <button
                 v-if="hasReturnLocations"
@@ -344,15 +364,19 @@ function printPoster(): void {
             }}“ bei den Standorten.
         </p>
 
+        <h2 v-if="groups.length > 0" class="section-title" data-testid="on-the-road">Unterwegs</h2>
         <section
-            v-for="group in groups"
-            :key="group.borrower.id"
+            v-for="(group, index) in groups"
+            :key="group.key"
             class="group"
             data-testid="loan-group"
-            :aria-labelledby="`group-${String(group.borrower.id)}`"
+            :aria-labelledby="`group-${String(index)}`"
         >
-            <h2 :id="`group-${String(group.borrower.id)}`">
-                {{ group.borrower.name }}
+            <h2 :id="`group-${String(index)}`">
+                <span v-if="group.away" class="away-label" data-testid="loan-group-away"
+                    >{{ group.borrower.name }}:</span
+                >
+                {{ group.title }}
                 <span class="count">{{ group.loans.length }}</span>
                 <span v-if="group.overdue > 0" class="badge badge-defective">
                     {{ group.overdue }} überfällig
@@ -367,14 +391,14 @@ function printPoster(): void {
                     >
                     <span class="type">{{ loan.device.deviceType.name }}</span>
                     <StatusBadge :status="loan.device.status" :label="loan.device.statusLabel" />
+                    <span class="since" data-testid="loan-since">{{
+                        lentSinceText(loan.lentAt, state.today)
+                    }}</span>
                     <span class="due" :class="{ overdue: loan.overdue }" data-testid="loan-due">{{
                         dueText(loan)
                     }}</span>
                     <span v-if="loan.contact !== null" class="contact">{{ loan.contact }}</span>
-                    <span class="since"
-                        >verliehen {{ changeTimeText(loan.lentAt, now) }} von
-                        {{ loan.lentBy }}</span
-                    >
+                    <span class="since">von {{ loan.lentBy }}</span>
                     <span v-if="loan.comment !== null" class="comment">{{ loan.comment }}</span>
                 </li>
             </ul>
@@ -382,6 +406,28 @@ function printPoster(): void {
         <p v-if="state.loans.length < state.open" class="hint">
             Angezeigt werden die ersten {{ state.loans.length }} von {{ state.open }}.
         </p>
+
+        <section
+            v-if="state.awayLocation !== null"
+            class="group"
+            data-testid="reasons-section"
+            aria-labelledby="reasons-title"
+        >
+            <h2 id="reasons-title" tabindex="-1">Gründe für „{{ state.awayLocation.name }}“</h2>
+            <p
+                v-if="reasonNotice !== null"
+                class="notice notice-success"
+                role="status"
+                data-testid="reason-notice"
+            >
+                {{ reasonNotice }}
+            </p>
+            <LoanReasonsPanel
+                :reasons="state.reasons"
+                :can-edit="canLend"
+                @changed="onReasonsChanged"
+            />
+        </section>
 
         <section
             v-if="state.returns.length > 0"
@@ -599,6 +645,8 @@ function printPoster(): void {
         v-if="state !== null"
         v-model:open="dialogOpen"
         :borrowers="state.borrowers"
+        :away-location="state.awayLocation"
+        :reasons="state.reasons"
         :borrower-label="state.borrowerLabel"
         :return-focus="lendButton"
         @done="onDone"
@@ -639,6 +687,15 @@ function printPoster(): void {
     align-items: baseline;
     gap: 6px 10px;
     margin: 0;
+}
+
+.section-title {
+    margin: 0 0 12px;
+}
+
+.away-label {
+    color: var(--muted);
+    font-weight: var(--font-weight-regular);
 }
 
 .count {

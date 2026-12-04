@@ -11,6 +11,9 @@ export interface DeviceSummaryCounts {
     readonly dueSoon: number;
     readonly dueSoonDays: number;
     readonly withoutDate: number;
+    /** Verliehene Ausrüstung und davon einsatzbereite (04.12.2026; fehlt = 0). */
+    readonly onLoan: number;
+    readonly readyOnLoan: number;
     /** Offene Hinweise (nur für Admins geliefert, sonst null). */
     readonly openNotices: number | null;
 }
@@ -70,6 +73,8 @@ export function parseDeviceSummaryCounts(json: unknown): DeviceSummaryCounts | n
         today,
         total: devices['total'],
         byStatus,
+        onLoan: isCount(devices['on_loan']) ? devices['on_loan'] : 0,
+        readyOnLoan: isCount(devices['ready_on_loan']) ? devices['ready_on_loan'] : 0,
         overdue: inspection['overdue'],
         dueSoon: inspection['due_soon'],
         dueSoonDays: inspection['due_soon_days'],

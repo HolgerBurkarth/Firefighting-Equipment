@@ -201,7 +201,11 @@ export async function addLocation(location: NewLocation): Promise<ApiResult<Save
 export async function setLocationTask(
     id: number,
     task: LocationTaskId | null,
-    options: { defaultStore?: boolean; collectionAccepts?: CollectionAccepts } = {},
+    options: {
+        defaultStore?: boolean;
+        collectionAccepts?: CollectionAccepts;
+        isAway?: boolean;
+    } = {},
 ): Promise<ApiResult<SavedLocation>> {
     return afterMasterDataChange(await postLocationTask(id, task, options), adminLocationStore);
 }

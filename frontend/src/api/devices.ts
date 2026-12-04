@@ -31,6 +31,11 @@ export interface DeviceSummary {
     /** JJJJ-MM-TT oder null. */
     readonly nextInspectionDue: string | null;
     readonly version: number;
+    /**
+     * Verliehen (04.12.2026): steht bei einem Standort mit der Aufgabe „Ausgeliehen an“ bzw. dessen Fach; fehlt = nein.
+     * Kein eigener Status, nur die Anzeige „verliehen“.
+     */
+    readonly onLoan?: true;
 }
 
 /** Eintrag von GET devices (DeviceJson::listItem); Antworten mit allen Feldern enthalten ihn auch. */
@@ -138,6 +143,7 @@ export function parseDeviceSummary(json: unknown): DeviceSummary | null {
         statusLabel,
         nextInspectionDue: due,
         version,
+        ...(json['on_loan'] === true && { onLoan: true as const }),
     };
 }
 

@@ -5,6 +5,7 @@ import {
     fetchLocations,
     parseLocationResponse,
     parseLocationTree,
+    postLocationTask,
     renameLocation,
     setLocationActive,
 } from '../../src/api/locations';
@@ -205,6 +206,16 @@ describe('Verwaltung der Standorte', () => {
         const unlock = respond(200, { location: { ...child, active: true } });
         await setLocationActive(11, true, unlock.fetch);
         expect(unlock.requests[0]?.url).toMatch(/\/api\/v1\/locations\/11\/unlock$/);
+    });
+
+    it('Standort „Außer Haus“: is_away lesen und senden (04.12.2026)', async () => {
+        const away = { ...locationJson({ task: 'borrower', is_away: true }), children: [] };
+        const tree = parseLocationTree({ locations: [away] });
+        expect(tree?.[0]?.isAway).toBe(true);
+        expect(parseLocationTree({ locations: [locationJson()] })?.[0]?.isAway).toBeUndefined();
+        const answer = respond(200, { location: away });
+        await postLocationTask(10, 'borrower', { isAway: true }, answer.fetch);
+        expect(answer.requests[0]?.body).toEqual({ task: 'borrower', is_away: true });
     });
 
     it('meldet 409 mit details beim Sperren eines vollen Standorts', async () => {

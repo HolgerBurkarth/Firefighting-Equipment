@@ -34,6 +34,17 @@ export interface Loan {
     readonly comment: string | null;
     readonly lentAt: string;
     readonly lentBy: string;
+    /** Grund (Verleih außer Haus, 04.12.2026); fehlt = keiner. */
+    readonly reason: string | null;
+    /** Verleih an den Standort „Außer Haus“ (04.12.2026); fehlt = nein. */
+    readonly away: boolean;
+}
+
+/** Vorschlag für den Grund eines Verleihs außer Haus (GET loans `reasons`, GET loan-reasons). */
+export interface LoanReason {
+    readonly id: number;
+    readonly name: string;
+    readonly active: boolean;
 }
 
 export interface LoanState {
@@ -47,6 +58,10 @@ export interface LoanState {
     readonly returns: readonly ReturnPlace[];
     /** Ausrüstung in der Rückgabe, am längsten wartende zuerst (P2.6), mit Überbringer (G13). */
     readonly inReturns: readonly InReturnDevice[];
+    /** Standort „Außer Haus“ (04.12.2026; null = keiner, dann gibt es nur den Verleih an einen Standort). */
+    readonly awayLocation: LoanPlace | null;
+    /** Vorschläge für den Grund, aktive zuerst (fehlt = keine). */
+    readonly reasons: readonly LoanReason[];
     /** Anzeigenamen der Aufgaben in der Stadt. */
     readonly borrowerLabel: string;
     readonly returnsLabel: string;
@@ -126,6 +141,33 @@ function parseReturnPlaces(json: unknown): ReturnPlace[] | null {
     return places;
 }
 
+export function parseLoanReason(json: unknown): LoanReason | null {
+    return isRecord(json) &&
+        isId(json['id']) &&
+        typeof json['name'] === 'string' &&
+        typeof json['active'] === 'boolean'
+        ? { id: json['id'], name: json['name'], active: json['active'] }
+        : null;
+}
+
+function parseLoanReasons(json: unknown): LoanReason[] | null {
+    if (json === undefined) {
+        return [];
+    }
+    if (!Array.isArray(json)) {
+        return null;
+    }
+    const reasons: LoanReason[] = [];
+    for (const entry of json) {
+        const reason = parseLoanReason(entry);
+        if (reason === null) {
+            return null;
+        }
+        reasons.push(reason);
+    }
+    return reasons;
+}
+
 function optionalText(value: unknown): string | null | undefined {
     return value === null || typeof value === 'string' ? value : undefined;
 }
@@ -140,7 +182,9 @@ function parseLoan(json: unknown): Loan | null {
     const contact = optionalText(json['contact']);
     const due = optionalText(json['due_back_on']);
     const comment = optionalText(json['comment']);
+    const reason = optionalText(json['reason'] ?? null);
     if (
+        reason === undefined ||
         !isId(json['id']) ||
         device === null ||
         borrower === null ||
@@ -165,6 +209,8 @@ function parseLoan(json: unknown): Loan | null {
         comment,
         lentAt: json['lent_at'],
         lentBy,
+        reason: reason === '' ? null : reason,
+        away: json['away'] === true,
     };
 }
 
@@ -174,8 +220,13 @@ export function parseLoans(json: unknown): LoanState | null {
     }
     const borrowers = parsePlaces(json['borrowers']);
     const returns = parseReturnPlaces(json['returns']);
+    const reasons = parseLoanReasons(json['reasons']);
+    const away: unknown = json['away_location'] ?? null;
+    const awayLocation = away === null ? null : parsePlace(away);
     const labels = json['labels'];
     if (
+        reasons === null ||
+        (away !== null && awayLocation === null) ||
         typeof json['today'] !== 'string' ||
         !isCount(json['summary']['open']) ||
         !isCount(json['summary']['overdue']) ||
@@ -214,6 +265,8 @@ export function parseLoans(json: unknown): LoanState | null {
         borrowers,
         returns,
         inReturns,
+        awayLocation,
+        reasons,
         borrowerLabel: labels['borrower'],
         returnsLabel: labels['returns'],
     };
@@ -234,6 +287,8 @@ export interface LendRequest {
     readonly contact?: string;
     readonly dueBackOn?: string;
     readonly comment?: string;
+    /** Grund (Pflicht beim Standort „Außer Haus“). */
+    readonly reason?: string;
 }
 
 /** POST loans (Bereich Verleih, Ändern): Antwort wie die Sammelaktionen der Liste. */
@@ -250,6 +305,39 @@ export function postLend(
             ...(request.contact !== undefined && { contact: request.contact }),
             ...(request.dueBackOn !== undefined && { due_back_on: request.dueBackOn }),
             ...(request.comment !== undefined && { comment: request.comment }),
+            ...(request.reason !== undefined && { reason: request.reason }),
+        },
+        ...(fetchFn && { fetchFn }),
+    });
+}
+
+function parseReasonResponse(json: unknown): LoanReason | null {
+    return isRecord(json) ? parseLoanReason(json['reason']) : null;
+}
+
+/** POST loan-reasons {name} (Bereich Verleih, Ändern): neuer Vorschlag für den Grund. */
+export function createLoanReason(
+    name: string,
+    fetchFn?: typeof fetch,
+): Promise<ApiResult<LoanReason>> {
+    return apiRequest('loan-reasons', parseReasonResponse, {
+        method: 'POST',
+        body: { name },
+        ...(fetchFn && { fetchFn }),
+    });
+}
+
+/** POST loan-reasons/{id} {name?, active?}: umbenennen bzw. (de)aktivieren. */
+export function updateLoanReason(
+    id: number,
+    change: { readonly name?: string; readonly active?: boolean },
+    fetchFn?: typeof fetch,
+): Promise<ApiResult<LoanReason>> {
+    return apiRequest(`loan-reasons/${String(id)}`, parseReasonResponse, {
+        method: 'POST',
+        body: {
+            ...(change.name !== undefined && { name: change.name }),
+            ...(change.active !== undefined && { active: change.active }),
         },
         ...(fetchFn && { fetchFn }),
     });
