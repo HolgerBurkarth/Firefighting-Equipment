@@ -105,6 +105,7 @@ describe('Katalog und Grenzen wie im Backend', () => {
         expect(allActions(parsed)).toHaveLength(13);
         expect(parsed.restrictions.map((restriction) => restriction.key)).toEqual([
             'single_use_used_only',
+            'no_maintenance',
         ]);
     });
 

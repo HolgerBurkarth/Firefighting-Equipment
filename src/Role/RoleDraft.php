@@ -39,6 +39,8 @@ final readonly class RoleDraft
         public ?array $deviceTypeIds,
         /** Einschränkung „Bei Einmalgeräten nur benutzt melden“ (Restriction::SingleUseUsedOnly) */
         public bool $restrictSingleUse = false,
+        /** Einschränkung „Darf „in Wartung“ nicht setzen“ (Restriction::NoMaintenance) */
+        public bool $restrictNoMaintenance = false,
     ) {
     }
 
@@ -58,6 +60,7 @@ final readonly class RoleDraft
         ?array $locationIds,
         ?array $deviceTypeIds,
         bool $restrictSingleUse = false,
+        bool $restrictNoMaintenance = false,
     ): self {
         $ordered = [];
         foreach (Area::cases() as $area) {
@@ -92,6 +95,7 @@ final readonly class RoleDraft
             self::ids($locationIds),
             self::ids($deviceTypeIds),
             $restrictSingleUse,
+            $restrictNoMaintenance,
         );
     }
 
@@ -126,6 +130,7 @@ final readonly class RoleDraft
             $withFilters && $role->filterLocations ? $role->locationIds : null,
             $withFilters && $role->filterDeviceTypes ? $role->deviceTypeIds : null,
             !$permissions->isAll() && $role->restrictSingleUse,
+            !$permissions->isAll() && $role->restrictNoMaintenance,
         );
     }
 
@@ -181,7 +186,8 @@ final readonly class RoleDraft
             && $actions === $storedActions
             && $this->locationIds === ($role->filterLocations ? $role->locationIds : null)
             && $this->deviceTypeIds === ($role->filterDeviceTypes ? $role->deviceTypeIds : null)
-            && $this->restrictSingleUse === $role->restrictSingleUse;
+            && $this->restrictSingleUse === $role->restrictSingleUse
+            && $this->restrictNoMaintenance === $role->restrictNoMaintenance;
     }
 
     /**

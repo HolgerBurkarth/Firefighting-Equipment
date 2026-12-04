@@ -52,7 +52,7 @@ final class RoleFields
                 self::actions($context->body['actions']),
                 self::ids($context->body['locations'], 'locations'),
                 self::ids($context->body['device_types'], 'device_types'),
-                self::restrictions($context->body['restrictions'] ?? []),
+                ...self::restrictions($context->body['restrictions'] ?? []),
             );
         } catch (InvalidRoleValueException $e) {
             throw HttpException::invalidRequest($e->getMessage());
@@ -113,9 +113,9 @@ final class RoleFields
     /**
      * Einschränkungen (Phase 2); das Feld darf fehlen (alte Apps, wie keine).
      *
-     * @return bool Einschränkung „Bei Einmalgeräten nur benutzt melden“
+     * @return array{restrictSingleUse: bool, restrictNoMaintenance: bool} benannte Argumente für RoleDraft::of
      */
-    private static function restrictions(mixed $value): bool
+    private static function restrictions(mixed $value): array
     {
         if (!is_array($value) || !array_is_list($value)) {
             throw HttpException::invalidRequest('Das Feld "restrictions" muss eine Liste sein.');
@@ -127,7 +127,10 @@ final class RoleFields
             $keys[] = $restriction;
         }
 
-        return in_array(Restriction::SingleUseUsedOnly, $keys, true);
+        return [
+            'restrictSingleUse' => in_array(Restriction::SingleUseUsedOnly, $keys, true),
+            'restrictNoMaintenance' => in_array(Restriction::NoMaintenance, $keys, true),
+        ];
     }
 
     /**

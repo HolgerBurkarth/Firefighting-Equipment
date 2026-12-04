@@ -310,6 +310,7 @@ function locationCount(options: FilterOptions): number {
 /** Kurzform einer Einschränkung in der Vorschau „Darf“ (sonst ihre Bezeichnung). */
 const RESTRICTION_PREVIEW: Readonly<Record<string, string>> = {
     single_use_used_only: 'bei Einmalgeräten nur Benutzt melden',
+    no_maintenance: 'nicht „in Wartung“ setzen',
 };
 
 export interface RolePreview {

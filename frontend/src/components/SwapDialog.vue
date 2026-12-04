@@ -15,6 +15,8 @@ import {
     type SwapOutStatus,
 } from '../data/swap';
 import { germanDate } from '../data/changeTime';
+import { mayChooseMaintenance } from '../api/permissions';
+import { currentPermissions } from '../auth/session';
 import { connectivity, isOffline } from '../runtime/connectivity';
 import { useUnsavedInput } from '../runtime/unsavedInput';
 import FormDialog from './FormDialog.vue';
@@ -44,6 +46,12 @@ const query = ref('');
 const replacementId = ref<number | null>(null);
 /** Ohne Vorauswahl (U2): Der Zustand der Ausrüstung muss bewusst gewählt werden. */
 const outStatus = ref<SwapOutStatus | null>(null);
+/** Zustände des ausgehenden Teils: ohne „in Wartung“ mit der Einschränkung `no_maintenance` (M2). */
+const outStatuses = computed(() =>
+    mayChooseMaintenance(currentPermissions.value)
+        ? SWAP_OUT_STATUSES
+        : SWAP_OUT_STATUSES.filter((entry) => entry.value !== 'maintenance'),
+);
 const comment = ref('');
 const busy = ref(false);
 const error = ref<ApiError | null>(null);
@@ -308,7 +316,7 @@ function confirmBelow(): void {
             <span class="field-label">Zustand von {{ device.identifier }}?</span>
             <div class="swap-states">
                 <button
-                    v-for="entry in SWAP_OUT_STATUSES"
+                    v-for="entry in outStatuses"
                     :key="entry.value"
                     class="btn swap-state"
                     :class="[

@@ -8,6 +8,19 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-04 – „Einschränkung „Darf „in Wartung“ nicht setzen“ (Maskenverwaltung, M2b)“
+
+- Was: Neue Einschränkung einer Rolle `no_maintenance` (Migration 0070 `fe_roles.restrict_no_maintenance`, Standard 0,
+  CHECK: nie bei der Rolle Admin). Im Katalog (`GET permission-catalog`, `restrictions`), in den Rollen
+  (`restrictions` lesen und speichern, Kopie und Übernahme behalten sie) und in `auth/me` (`permissions.restrictions`).
+  Wirkung (`NoMaintenanceGuard`): Status `maintenance` bei `POST devices/{id}/state` (online und offline), je Eintrag in
+  `POST devices/bulk/state` und als `out_status` in `POST devices/swap` → 403 `restricted_action` mit eigener Meldung.
+  `HttpException::restrictedAction` nimmt dafür eine Meldung. Die Seite „Wartung“ (Bereich `maintenance`) und die
+  Umwandlung offline in die Werkstatt sind nicht betroffen.
+- Warum: Anmerkung Phil (Immendingen): Atemschutzträger sollen beim Tausch nicht „in Wartung“ wählen, der Gerätewart schon.
+- Tests: `NoMaintenanceRestrictionTest`, `RoleApiTest::testNoMaintenanceRestrictionIsSavedAndCopied`,
+  `PermissionCatalogFixtureTest` (Datei `tests/Fixtures/permission-catalog.json` ergänzt).
+
 ## 2026-12-04 – „Sammelstelle: „einsatzbereit“ beim Hineinbuchen gesperrt (Maskenverwaltung, M2a)“
 
 - Was: Wie bei der Werkstatt (01.12.2026) gilt jetzt auch für Standorte mit der Aufgabe Sammelstelle (`collection`)

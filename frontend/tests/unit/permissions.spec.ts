@@ -7,6 +7,7 @@ import {
     allows,
     AREA_MAX_LEVELS,
     can,
+    mayChooseMaintenance,
     parsePermissions,
     PERMISSION_ACTIONS,
     PERMISSION_RESTRICTIONS,
@@ -90,6 +91,17 @@ describe('parsePermissions', () => {
                 ?.restrictions,
         ).toEqual(['single_use_used_only']);
         expect(parsePermissions({ ...json, restrictions: undefined })?.restrictions).toEqual([]);
+    });
+
+    it('„in Wartung“ nur ohne die Einschränkung no_maintenance (Maskenverwaltung, M2)', () => {
+        const json = permissionsJson({ search: 'read' }, ['book.status']);
+        expect(mayChooseMaintenance(parsePermissions(json) ?? null)).toBe(true);
+        expect(
+            mayChooseMaintenance(
+                parsePermissions({ ...json, restrictions: ['no_maintenance'] }) ?? null,
+            ),
+        ).toBe(false);
+        expect(mayChooseMaintenance(ADMIN_PERMISSIONS)).toBe(true);
     });
 
     it('Einschränkungen wie der Katalog', () => {

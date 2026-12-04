@@ -53,7 +53,7 @@ import {
 } from '../data/recentLocations';
 import { closeQueryView, returnTo } from '../router/back';
 import { useUnsavedInput } from '../runtime/unsavedInput';
-import { can, restricted } from '../api/permissions';
+import { can, mayChooseMaintenance, restricted } from '../api/permissions';
 import { canOpenRoute } from '../auth/redirect';
 import { currentPermissions, session } from '../auth/session';
 
@@ -79,6 +79,12 @@ const usedOnly = computed(
     () =>
         restricted(currentPermissions.value, 'single_use_used_only') &&
         device.value?.deviceType.singleUse === true,
+);
+/** Status, die die Rolle wählen darf: ohne „in Wartung“ mit der Einschränkung `no_maintenance` (M2). */
+const statusChoices = computed(() =>
+    mayChooseMaintenance(currentPermissions.value)
+        ? BOOKABLE_STATUSES
+        : BOOKABLE_STATUSES.filter((value) => value !== 'maintenance'),
 );
 const showMove = computed(() => canMove.value && !usedOnly.value);
 const showStatus = computed(() => canSetStatus.value && !usedOnly.value);
@@ -168,7 +174,7 @@ const intoWorkshop = computed(() => readyBlock.value !== null);
 /** „in Wartung“ wurde beim Wählen der Werkstatt vorbelegt (nicht vom Nutzer). */
 let presetMaintenance = false;
 watch(intoWorkshop, (value) => {
-    if (value && status.value === 'ready') {
+    if (value && status.value === 'ready' && mayChooseMaintenance(currentPermissions.value)) {
         chosenStatus.value = device.value?.status === 'maintenance' ? null : 'maintenance';
         presetMaintenance = true;
     } else if (!value && presetMaintenance) {
@@ -734,7 +740,7 @@ async function submit(
                     <h2 id="status-heading" class="device-heading">Status</h2>
                     <div class="status-choices">
                         <button
-                            v-for="value in BOOKABLE_STATUSES"
+                            v-for="value in statusChoices"
                             :key="value"
                             class="status-choice"
                             :class="`status-choice-${value}`"

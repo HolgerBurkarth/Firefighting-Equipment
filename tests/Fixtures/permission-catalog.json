@@ -280,6 +280,11 @@
             "key": "single_use_used_only",
             "label": "Bei Einmalgeräten nur „Benutzt melden“",
             "hint": "Einmalgeräte darf diese Rolle nicht umbuchen und nicht auf einen anderen Status setzen, nur als benutzt melden."
+        },
+        {
+            "key": "no_maintenance",
+            "label": "Darf „in Wartung“ nicht setzen",
+            "hint": "Beim Buchen und Tauschen gibt es für diese Rolle nur „einsatzbereit“, „defekt“ und „benutzt“; „in Wartung“ setzt der Gerätewart."
         }
     ]
 }

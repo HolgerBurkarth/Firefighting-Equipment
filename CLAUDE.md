@@ -2877,6 +2877,15 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   `RoleJson`/Katalog/`RoleFields`/`auth/me`): `POST devices/{id}/state` und `devices/bulk/state` lehnen
   Einmalgeräte ab (`SingleUseGuard`, 403 `restricted_action`; in der Sammelaktion je Eintrag als Fehler),
   die Rolle Admin hat nie eine. Tests `DeviceUsedTest`, `RoleApiTest`.
+- Einschränkung „Darf „in Wartung“ nicht setzen“ (seit 04.12.2026, Maskenverwaltung, M2, Anmerkung Phil; Migration 0070
+  `fe_roles.restrict_no_maintenance`, CHECK: nie bei Admin): `Restriction::NoMaintenance` (`no_maintenance`, im Katalog,
+  in `RoleJson`/`RoleFields`/`auth/me`; `Restriction::fromFlags`). `NoMaintenanceGuard` lehnt den Status „in Wartung“ ab
+  bei `POST devices/{id}/state` (auch offline), je Eintrag in `devices/bulk/state` und bei `out_status` von
+  `devices/swap` (403 `restricted_action`, `NoMaintenanceGuard::MESSAGE`); was der Server selbst zu „in Wartung“ macht
+  (offline in die Werkstatt) und die Seite „Wartung“ (eigener Bereich) bleiben. App: `mayChooseMaintenance`
+  (`src/api/permissions.ts`) blendet „in Wartung“ in Umbuchen, Tausch und Sammelaktion aus; beim Buchen in Werkstatt
+  oder Sammelstelle wird dann nichts vorgewählt. Tests `NoMaintenanceRestrictionTest`, `RoleApiTest`, Unit
+  `permissions.spec.ts`, Browser `swap.spec.ts`.
 - Wartung (Phase 2, P2.4, Runde 8b; Bereich `maintenance`, Seite „Wartung“): `Area::Maintenance` gibt es nur in
   einer Stadt mit freigeschalteter Aufgabe Sammelstelle oder Werkstatt (`Area::requiredTasks`,
   `Permissions::withEnabledTasks`, geladen in `PermissionRepository`; ohne Aufgaben sieht auch *Admin* den

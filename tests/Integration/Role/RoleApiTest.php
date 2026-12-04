@@ -498,6 +498,21 @@ final class RoleApiTest extends AuthTestCase
         self::assertError(400, 'invalid_request', $this->post($url, self::draft(['name' => 'Falsch', 'restrictions' => 'single_use_used_only'])));
     }
 
+    /** Maskenverwaltung, M2: Einschränkung „Darf „in Wartung“ nicht setzen“, auch zusammen mit der ersten. */
+    public function testNoMaintenanceRestrictionIsSavedAndCopied(): void
+    {
+        $url = 'tenants/' . $this->tenantId . '/roles';
+        $body = self::draft(['name' => 'Atemschutzträger', 'areas' => ['search' => 'read'], 'actions' => ['book.status'], 'restrictions' => ['no_maintenance', 'single_use_used_only']]);
+        $created = self::json($this->post($url, $body))['role'];
+        self::assertSame(['single_use_used_only', 'no_maintenance'], $created['restrictions'], 'Reihenfolge des Katalogs');
+
+        $copy = self::json($this->post($url, ['copy_of' => $created['id']]))['role'];
+        self::assertSame(['single_use_used_only', 'no_maintenance'], $copy['restrictions']);
+
+        $only = self::json($this->post($url . '/' . $created['id'], [...self::draft(['name' => 'Atemschutzträger', 'areas' => ['search' => 'read'], 'actions' => ['book.status'], 'restrictions' => ['no_maintenance']]), 'version' => 1]))['role'];
+        self::assertSame([['no_maintenance'], 2], [$only['restrictions'], $only['version']]);
+    }
+
     public function testCopyOfAdminIsAnOrdinaryRoleWithAllRights(): void
     {
         $copy = self::json($this->post('tenants/' . $this->tenantId . '/roles', ['copy_of' => $this->systemRoleId($this->tenantId, 'admin')]))['role'];

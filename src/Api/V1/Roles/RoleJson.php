@@ -58,7 +58,10 @@ final class RoleJson
             'actions' => array_map(static fn (Action $action): string => $action->value, $actions),
             'locations' => $role->filterLocations ? $role->locationIds : null,
             'device_types' => $role->filterDeviceTypes ? $role->deviceTypeIds : null,
-            'restrictions' => !$isAdmin && $role->restrictSingleUse ? [Restriction::SingleUseUsedOnly->value] : [],
+            'restrictions' => $isAdmin ? [] : array_map(
+                static fn (Restriction $restriction): string => $restriction->value,
+                Restriction::fromFlags($role->restrictSingleUse, $role->restrictNoMaintenance),
+            ),
             'version' => $role->version,
             'created_at' => AuthJson::time($role->createdAt),
             'updated_at' => AuthJson::time($role->updatedAt),
