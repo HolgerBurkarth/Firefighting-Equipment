@@ -48,6 +48,8 @@ final readonly class Device
         public ?string $assignedToName = null,
         /** Der Gerätetyp ist persönlich zuordenbar (Maskenverwaltung, M3) */
         public bool $deviceTypePersonal = false,
+        /** steht bei einem Leihnehmer (Standort mit der Aufgabe „Ausgeliehen an“ oder dessen Fach): „verliehen“ (04.12.2026) */
+        public bool $onLoan = false,
     ) {
     }
 

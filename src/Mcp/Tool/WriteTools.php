@@ -502,7 +502,9 @@ final class WriteTools
             'Verleihen',
             'Bis zu 50 Ausrüstungen an einen Leihnehmer verleihen (wie „Verleihen“ in der App): sie werden auf den '
             . 'Standort des Leihnehmers gebucht (borrowers aus list_loans), der Status bleibt. Je Eintrag id und '
-            . 'version aus dem letzten Lesen; Teilerfolg möglich. Ansprechpartner und „Rückgabe bis“ sind freiwillig.',
+            . 'version aus dem letzten Lesen; Teilerfolg möglich. Ansprechpartner und „Rückgabe bis“ sind freiwillig. '
+            . 'Verleih außer Haus (Lehrgang, Übung, Reparatur): borrower_id = away_location aus list_loans, dann ist '
+            . 'reason Pflicht (Vorschläge in reasons aus list_loans, Freitext erlaubt).',
             ReadTools::schema([
                 'entries' => [
                     'type' => 'array',
@@ -522,6 +524,7 @@ final class WriteTools
                 'borrower_id' => ReadTools::id('Leihnehmer: ID eines Standorts mit der Aufgabe „Ausgeliehen an“ (borrowers aus list_loans).'),
                 'contact' => self::field('Ansprechpartner beim Leihnehmer', 100),
                 'return_by' => self::date('Rückgabe bis JJJJ-MM-TT.'),
+                'reason' => self::field('Grund des Verleihs (Pflicht beim Verleih außer Haus)', 100),
                 'comment' => self::comment(),
             ], ['entries', 'borrower_id']),
             ['POST api/v1/loans'],
@@ -533,6 +536,10 @@ final class WriteTools
                 $contact = self::text($args, 'contact');
                 if ($contact !== null) {
                     $body['contact'] = $contact;
+                }
+                $reason = self::text($args, 'reason');
+                if ($reason !== null) {
+                    $body['reason'] = $reason;
                 }
                 $due = self::emptyToNull($args->string('return_by'));
                 if ($due !== null) {

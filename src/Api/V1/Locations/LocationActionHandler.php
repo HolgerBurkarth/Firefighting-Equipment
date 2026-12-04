@@ -62,7 +62,7 @@ final readonly class LocationActionHandler implements RequestHandler
     }
 
     /**
-     * POST locations/{id}/task: {task: string|null, is_default_store?: bool, collection_accepts?: string}.
+     * POST locations/{id}/task: {task: string|null, is_default_store?: bool, collection_accepts?: string, is_away?: bool}.
      */
     private static function setTask(RequestContext $context, LocationRepository $locations, \FirefightingEquipment\Tenant\Tenant $tenant): \FirefightingEquipment\Device\Location
     {
@@ -76,7 +76,9 @@ final readonly class LocationActionHandler implements RequestHandler
         )));
         $default = $context->hasField('is_default_store') ? $context->boolField('is_default_store') : false;
 
-        return $locations->setTask($tenant, $context->param('id'), $task, $default, $context->optionalStringField('collection_accepts'));
+        $away = $context->hasField('is_away') ? $context->boolField('is_away') : null;
+
+        return $locations->setTask($tenant, $context->param('id'), $task, $default, $context->optionalStringField('collection_accepts'), $away);
     }
 
     /**

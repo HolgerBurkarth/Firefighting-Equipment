@@ -20,6 +20,11 @@ final class DuplicateDeviceNameException extends DeviceException
         return new self(sprintf('Der Ausrüstungstyp „%s“ hat bereits eine Spezifikation „%s“.', $type->value, $name->value));
     }
 
+    public static function loanReason(string $name): self
+    {
+        return new self(sprintf('Den Grund „%s“ gibt es bereits.', $name));
+    }
+
     /**
      * @param LocationName|null $parent null = Ebene 1
      */

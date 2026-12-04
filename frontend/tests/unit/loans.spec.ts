@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fetchLoans, parseLoans, postLend } from '../../src/api/loans';
+import {
+    createLoanReason,
+    fetchLoans,
+    parseLoans,
+    postLend,
+    updateLoanReason,
+} from '../../src/api/loans';
 import {
     dueText,
     germanDate,
@@ -9,8 +15,10 @@ import {
     lendBestMatches,
     lendProblem,
     lendSuggestions,
+    lentSinceText,
     loansSummary,
     loansTile,
+    reasonProblem,
 } from '../../src/data/loans';
 import { device, deviceJson } from './support/devices';
 import { respond } from './support/fetch';
@@ -60,7 +68,34 @@ describe('Verleih: API', () => {
         expect(state?.borrowerLabel).toBe('Ausgeliehen an');
     });
 
+    it('liest Grund, außer Haus, Standort „Außer Haus“ und Gründe (04.12.2026)', () => {
+        const state = parseLoans({
+            ...STATE,
+            loans: [loanJson(9, { id: 8, name: 'Außer Haus' }, { away: true, reason: 'Lehrgang' })],
+            away_location: { id: 8, name: 'Außer Haus' },
+            reasons: [
+                { id: 1, name: 'Lehrgang', active: true },
+                { id: 2, name: 'Alt', active: false },
+            ],
+        });
+        expect(state?.loans[0]?.away).toBe(true);
+        expect(state?.loans[0]?.reason).toBe('Lehrgang');
+        expect(state?.awayLocation).toEqual({ id: 8, name: 'Außer Haus' });
+        expect(state?.reasons.map((reason) => [reason.name, reason.active])).toEqual([
+            ['Lehrgang', true],
+            ['Alt', false],
+        ]);
+        // Älterer Server ohne die Felder.
+        const old = parseLoans(STATE);
+        expect(old?.awayLocation).toBeNull();
+        expect(old?.reasons).toEqual([]);
+        expect(old?.loans[0]?.away).toBe(false);
+        expect(old?.loans[0]?.reason).toBeNull();
+    });
+
     it.each([
+        ['Gründe unbrauchbar', { ...STATE, reasons: [{ id: 1 }] }],
+        ['Außer Haus unbrauchbar', { ...STATE, away_location: { id: 'x' } }],
         ['kein Objekt', 'x'],
         ['Zusammenfassung fehlt', { ...STATE, summary: null }],
         ['Verleih unbrauchbar', { ...STATE, loans: [{ id: 1 }] }],
@@ -98,6 +133,17 @@ describe('Verleih: API', () => {
             due_back_on: '2026-12-01',
             comment: 'Übung',
         });
+        const away = respond(200, answer);
+        await postLend(
+            [{ id: 1, version: 3 }],
+            { borrowerLocationId: 8, reason: 'Lehrgang' },
+            away.fetch,
+        );
+        expect(away.requests[0]?.body).toEqual({
+            devices: [{ id: 1, version: 3 }],
+            borrower_location_id: 8,
+            reason: 'Lehrgang',
+        });
         const minimal = respond(200, answer);
         await postLend([{ id: 1, version: 3 }], { borrowerLocationId: 5 }, minimal.fetch);
         expect(minimal.requests[0]?.body).toEqual({
@@ -121,6 +167,57 @@ describe('Verleih: Texte und Gruppen', () => {
         expect(dueText({ dueBackOn: '2026-11-01', overdue: true, daysOverdue: 8 })).toBe(
             'seit 8 Tagen überfällig (bis 01.11.2026)',
         );
+    });
+
+    it('Gründe anlegen und ändern', async () => {
+        const answer = { reason: { id: 4, name: 'Übung', active: true } };
+        const created = respond(201, answer);
+        const result = await createLoanReason('Übung', created.fetch);
+        expect(created.requests[0]?.url).toMatch(/\/api\/v1\/loan-reasons$/);
+        expect(created.requests[0]?.body).toEqual({ name: 'Übung' });
+        expect(result.ok && result.data.name).toBe('Übung');
+        const updated = respond(200, { reason: { id: 4, name: 'Übung', active: false } });
+        await updateLoanReason(4, { active: false }, updated.fetch);
+        expect(updated.requests[0]?.url).toMatch(/\/api\/v1\/loan-reasons\/4$/);
+        expect(updated.requests[0]?.body).toEqual({ active: false });
+    });
+
+    it('Unterwegs: außer Haus nach Grund vorne, sonst nach Leihnehmer', () => {
+        const away = { id: 8, name: 'Außer Haus' };
+        const groups = groupLoans(
+            parseLoans({
+                ...STATE,
+                loans: [
+                    loanJson(1, { id: 5, name: 'FF Nachbar' }),
+                    loanJson(2, away, { away: true, reason: 'Übung' }),
+                    loanJson(3, away, { away: true, reason: 'Lehrgang' }),
+                    loanJson(4, away, { away: true, reason: 'lehrgang' }),
+                    loanJson(5, away, { away: true, reason: null }),
+                ],
+            })?.loans ?? [],
+        );
+        expect(groups.map((group) => [group.title, group.away, group.loans.length])).toEqual([
+            ['Lehrgang', true, 2],
+            ['ohne Grund', true, 1],
+            ['Übung', true, 1],
+            ['FF Nachbar', false, 1],
+        ]);
+    });
+
+    it('seit wann verliehen und Grund', () => {
+        expect(lentSinceText('2026-11-01T08:00:00Z', '2026-11-09')).toBe(
+            'ausgegeben 01.11.2026 · seit 8 Tagen',
+        );
+        expect(lentSinceText('2026-11-08T08:00:00Z', '2026-11-09')).toBe(
+            'ausgegeben 08.11.2026 · seit 1 Tag',
+        );
+        expect(lentSinceText('2026-11-09T08:00:00Z', '2026-11-09')).toBe(
+            'ausgegeben 09.11.2026 · seit heute',
+        );
+        expect(reasonProblem('', true)).toContain('Grund');
+        expect(reasonProblem('  ', false)).toBeNull();
+        expect(reasonProblem('x'.repeat(101), false)).toContain('100 Zeichen');
+        expect(reasonProblem('Lehrgang', true)).toBeNull();
     });
 
     it('gruppiert nach Leihnehmer in der Reihenfolge des Servers', () => {

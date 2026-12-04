@@ -2949,6 +2949,15 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   Wiederaufnehmen), legt in derselben Transaktion den Verleih an (`DeviceRepository::applyState`, `LoanRepository::isBorrowerTarget`,
   `lendByBooking`; Ansprechpartner, „Rückgabe bis“ und Kommentar leer, Verlauf „Verliehen“; ein anderer offener Verleih wird
   geschlossen); `GET loans` nennt bei einem Fach den Pfad. Kein neuer Status, keine Änderung der Client-API.
+  Verleih außer Haus (seit 04.12.2026, Wunsch Phil, Plan `docs/PLAN-VERLEIH-AUSSER-HAUS.md`; Migrationen 0074–0076): Ein
+  Standort mit der Aufgabe „Ausgeliehen an“ kann „für Verleih außer Haus“ sein (`fe_locations.is_away`, höchstens einer je
+  Stadt, `POST locations/{id}/task` mit `is_away`); dort ist der Grund Pflicht (`POST loans` mit `reason`, sonst freiwillig;
+  `fe_device_loans.reason`, Verlauf „Grund: …“). Vorschläge pflegt der Admin (`fe_loan_reasons`, `GET`/`POST loan-reasons`,
+  `POST loan-reasons/{id}`, `LoanReasonRepository`, `loans` Ändern; deaktivierbar, nicht löschbar). `GET loans` mit
+  `reason`, `away`, `away_location`, `reasons`; `borrowers` ohne „Außer Haus“. Kein Status „verliehen“: `on_loan` an jeder
+  Ausrüstung (Standort bzw. übergeordneter mit Aufgabe „Ausgeliehen an“), `device-summary` mit `on_loan`/`ready_on_loan`.
+  Jede Buchung weg vom Leihnehmer (außer der Rückgabe, die selbst schließt) schließt den Verleih (`LoanRepository::close`
+  in `applyState`). Tests `LoanAwayTest`.
   Tests `LoanTest`. Der Verlauf nennt einen Verleih „Verliehen“ (`DeviceEvent::$lent`, seit Runde 13 aus der gespeicherten Spalte `fe_device_events.action` = `lent`, Migration 0065, `EventAction`; nur Standort, kein Status; auch in CSV, „Letzte Aktivitäten", Log-Mail und Claude-Werkzeugen). Die Bezeichnung hängt NICHT mehr von der heutigen Aufgabe des Standorts ab: Schaltet eine Stadt die Aufgabe ab, heißt der Eintrag weiter „Verliehen“; Einträge aus der Zeit vor der Spalte (NULL) heißen „Umgebucht“. `action` wird nur für den Verleih gesetzt (`DeviceStateChange::$action`, `LoanLendHandler`); Rückgabe (Konto fehlt), „Benutzt gemeldet“ (Zielstatus) und Tausch (`swap_id`) beruhen schon auf gespeicherten Angaben, daher dafür kein Wert (CHECK erlaubt bisher nur `lent`, nur bei `state_changed`). Frontend: `LoansPage` (nach einer Aktion zeigt die Seite bis zum neuen Stand „Liste wird aktualisiert …“ statt des alten, womöglich leeren Stands; Meldung „N Ausrüstungen an „X“ verliehen.“; `verleih`, Menü „Verleih“ mit rotem Zähler der überfälligen
   Rückgaben, `PAGE_RIGHTS.loans`), `LendDialog` (Nummer oder Scan-Code per Enter hinzufügen, Leihnehmer, Ansprechpartner,
   „Rückgabe bis“, Kommentar; seit 01.12.2026 Vorschläge beim Tippen `lend-suggestion` aus `lendSuggestions` in
@@ -2959,6 +2968,18 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   `continuous`, das Fenster ist solange verborgen, jeder Code kommt in die Liste, Rückmeldung unter dem Bild, „Fertig“), `src/api/loans.ts`, `src/data/loans.ts`, `lendEquipment` in `src/data/index.ts`,
   Kachel „Verliehen“ im Dashboard (`AdminOverview.loans`, nur mit dem Bereich). „Rückgabe bis“ in der Vergangenheit zeigt
   „Dieses Datum liegt in der Vergangenheit.“ (`due-past`, nur ein Hinweis, G6, 23.11.2026). Tests `loans.spec.ts` (Browser, Unit).
+  App zum Verleih außer Haus (04.12.2026, Wunsch Phil): Gibt es den Standort „Außer Haus“ (`LoanState.awayLocation`), fragt
+  `LendDialog` zuerst die Art (`lend-kind`: „An einen Standort“ / „Außer Haus“; ohne Leihnehmer gleich außer Haus); außer Haus
+  statt der Auswahl des Leihnehmers das Feld „Grund“ (`lend-reason`, Pflicht, `reasonProblem`, höchstens `REASON_MAX_LENGTH` = 100)
+  mit den aktiven Vorschlägen als Knöpfe (`lend-reason-chip`). `LoansPage`: Überschrift „Unterwegs“ (`on-the-road`, Sprunglink
+  ebenso), Gruppen aus `groupLoans` (außer Haus zuerst je Grund, ohne Groß-/Kleinschreibung, „ohne Grund“, dann je Leihnehmer;
+  `LoanGroup.key/title/away`), je Teil „ausgegeben 01.11.2026 · seit 8 Tagen“ (`loan-since`, `lentSinceText`), Abschnitt
+  „Gründe für „Außer Haus““ (`reasons-section`, `LoanReasonsPanel`: anlegen, umbenennen, (de)aktivieren über
+  `createLoanReason`/`updateLoanReason`). Standorte: im Fenster „Bearbeiten“ bei „Ausgeliehen an“ das Kästchen `task-away`, Chip
+  „… · außer Haus“ (`Location.isAway`, nur wenn wahr). Kennzeichen „· verliehen“ (`on-loan`) im `StatusBadge` mit `onLoan`
+  (`DeviceSummary.onLoan` aus `on_loan`) in Liste, Karten, Detail, Standort- und Zuordnungslisten; Dashboard: verliehene zählen
+  nicht als einsatzbereit (`readinessTile`, `notReadyTile` „N verliehen“, `readyOnLoan`). Tests `loans.spec.ts`,
+  `locationTasks.spec.ts`, `devices.spec.ts` (Browser), Unit `loans.spec.ts`, `adminOverview.spec.ts`, `locationsApi.spec.ts`.
 - Rückgabe (Phase 2, P2.6, Runde 9; Plan 3.4): Migrationen 0056 `fe_return_points` (je Standort mit der Aufgabe
   „Rückgabe“ höchstens ein gültiger Schlüssel, nur der SHA-256 gespeichert, `revoked_at`), 0057 Aktion
   `public_return` in `fe_auth_attempts`, 0058 `fe_device_events.user_id` darf NULL sein und `actor_name`

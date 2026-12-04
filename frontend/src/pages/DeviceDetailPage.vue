@@ -175,7 +175,12 @@ onMounted(() => {
             data-testid="device-state"
         >
             <span class="state-location">{{ device.location.path }}</span>
-            <StatusBadge class="state-badge" :status="device.status" :label="device.statusLabel" />
+            <StatusBadge
+                class="state-badge"
+                :status="device.status"
+                :label="device.statusLabel"
+                :on-loan="device.onLoan === true"
+            />
             <span class="state-due" :class="due === null ? null : `due-${due}`">
                 Nächste Wartung:
                 {{

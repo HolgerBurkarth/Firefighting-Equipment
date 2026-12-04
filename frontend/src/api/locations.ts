@@ -24,6 +24,8 @@ export interface Location extends SubLocation {
     readonly isDefaultStore?: boolean;
     /** Nur bei der Sammelstelle: was sie annimmt. */
     readonly collectionAccepts?: CollectionAccepts | null;
+    /** Für Verleih außer Haus (nur bei task `borrower`, höchstens einer je Stadt; 04.12.2026). */
+    readonly isAway?: boolean;
     readonly kindLabel: string;
     /**
      * false: Die Rolle sieht nur Fächer dieses Standorts (Datenfilter, Schritt 1.4); er selbst ist
@@ -139,6 +141,7 @@ export function parseLocation(json: unknown): Location | null {
     return {
         task,
         isDefaultStore: json['is_default_store'] === true,
+        ...(json['is_away'] === true && { isAway: true }),
         collectionAccepts:
             accepts === 'used' || accepts === 'defective' || accepts === 'both' ? accepts : null,
         id,
@@ -309,6 +312,7 @@ export function postLocationTask(
     options: {
         readonly defaultStore?: boolean;
         readonly collectionAccepts?: CollectionAccepts;
+        readonly isAway?: boolean;
     } = {},
     fetchFn?: typeof fetch,
 ): Promise<ApiResult<SavedLocation>> {
@@ -320,6 +324,7 @@ export function postLocationTask(
             ...(options.collectionAccepts !== undefined && {
                 collection_accepts: options.collectionAccepts,
             }),
+            ...(options.isAway !== undefined && { is_away: options.isAway }),
         },
         ...(fetchFn && { fetchFn }),
     });

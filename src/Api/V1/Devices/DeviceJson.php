@@ -34,6 +34,7 @@ final class DeviceJson
             'location' => ['id' => $device->locationId, 'name' => $device->locationName, 'path' => $device->locationPath()],
             'status' => $device->status->value,
             'status_label' => $device->status->label(),
+            'on_loan' => $device->onLoan,
             'next_inspection_due' => $device->nextInspectionDue?->value,
             'version' => $device->version,
         ];

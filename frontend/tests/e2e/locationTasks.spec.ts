@@ -185,6 +185,7 @@ test.describe('Aufgabe im Fenster „Bearbeiten“ (Admin)', () => {
                 body: taskJson({
                     store: { enabled: true, label: null, locations: 0 },
                     collection: { enabled: true, label: 'Kiste', locations: 0 },
+                    borrower: { enabled: true, label: null, locations: 0 },
                 }),
             }),
             'POST api/v1/locations/10/task': (request) => {
@@ -193,9 +194,11 @@ test.describe('Aufgabe im Fenster „Bearbeiten“ (Admin)', () => {
                     task: string | null;
                     is_default_store?: boolean;
                     collection_accepts?: string;
+                    is_away?: boolean;
                 };
                 location = {
                     task: sent.task,
+                    is_away: sent.is_away === true,
                     is_default_store: sent.task === 'store',
                     collection_accepts: sent.task === 'collection' ? sent.collection_accepts : null,
                 };
@@ -213,7 +216,7 @@ test.describe('Aufgabe im Fenster „Bearbeiten“ (Admin)', () => {
         await page.goto('/firefighting/test/standorte');
         await page.getByRole('button', { name: 'Gerätehaus bearbeiten' }).click();
         const fieldset = page.getByTestId('task-fieldset');
-        await expect(fieldset.getByRole('radio')).toHaveCount(3);
+        await expect(fieldset.getByRole('radio')).toHaveCount(4);
         await expect(fieldset.getByLabel('Keine Aufgabe')).toBeChecked();
         await expect(fieldset.getByLabel('Kiste')).toBeVisible();
 
@@ -225,6 +228,28 @@ test.describe('Aufgabe im Fenster „Bearbeiten“ (Admin)', () => {
         expect(posted).toEqual([
             { task: 'store', is_default_store: false, collection_accepts: 'both' },
         ]);
+    });
+
+    test('Ausgeliehen an „für Verleih außer Haus“ (Wunsch Phil, 04.12.2026)', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.goto('/firefighting/test/standorte');
+        await page.getByRole('button', { name: 'Gerätehaus bearbeiten' }).click();
+        const fieldset = page.getByTestId('task-fieldset');
+        await expect(fieldset.getByTestId('task-away')).toHaveCount(0);
+        await fieldset.getByLabel('Ausgeliehen an').check();
+        await fieldset.getByTestId('task-away').check();
+        await dialog(page).getByRole('button', { name: 'Speichern' }).click();
+        await expect(page.getByTestId('task-chip')).toHaveText('Ausgeliehen an · außer Haus');
+        expect(posted).toEqual([
+            {
+                task: 'borrower',
+                is_default_store: false,
+                collection_accepts: 'both',
+                is_away: true,
+            },
+        ]);
+        await page.getByRole('button', { name: 'Gerätehaus bearbeiten' }).click();
+        await expect(page.getByTestId('task-fieldset').getByTestId('task-away')).toBeChecked();
     });
 
     test('390 px: Chip der Aufgabe steht unter dem Namen, nicht daneben (G5)', async ({ page }) => {

@@ -117,6 +117,8 @@ describe('GET device-summary', () => {
             today: '2026-10-30',
             total: 45,
             byStatus: { ready: 42, maintenance: 1, defective: 2, used: 0 },
+            onLoan: 0,
+            readyOnLoan: 0,
             overdue: 2,
             dueSoon: 4,
             dueSoonDays: 30,
@@ -414,6 +416,28 @@ describe('Kacheln des Dashboards', () => {
             },
         });
         expect(notReadyTile(withUsed)).toEqual({ value: '2', detail: '1 defekt · 1 benutzt' });
+    });
+
+    it('verliehene zählen nicht als einsatzbereit (Wunsch Phil, 04.12.2026)', () => {
+        const lent = summary({
+            devices: {
+                total: 10,
+                by_status: [
+                    { status: 'ready', count: 8 },
+                    { status: 'maintenance', count: 0 },
+                    { status: 'defective', count: 1 },
+                    { status: 'used', count: 1 },
+                ],
+                on_loan: 3,
+                ready_on_loan: 2,
+            },
+        });
+        expect(lent.onLoan).toBe(3);
+        expect(readinessTile(lent).value).toBe('6 von 10');
+        expect(notReadyTile(lent)).toEqual({
+            value: '4',
+            detail: '1 defekt · 1 benutzt · 2 verliehen',
+        });
     });
 
     it('Termine und offene Hinweise (Einzahl und Mehrzahl)', () => {

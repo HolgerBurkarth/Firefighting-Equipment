@@ -155,6 +155,8 @@ const taskSettings = ref<readonly TaskSetting[]>([]);
 const taskChoice = ref<LocationTaskId | 'none'>('none');
 const isDefaultStore = ref(false);
 const collectionAccepts = ref<CollectionAccepts>('both');
+/** „für Verleih außer Haus“ (nur bei „Ausgeliehen an“, 04.12.2026). */
+const isAway = ref(false);
 
 /** Standort der Ebene 1, der im Fenster bearbeitet wird (nur dort gibt es Aufgaben). */
 const editedTopLocation = computed((): Location | null => {
@@ -183,8 +185,12 @@ function taskLabel(task: LocationTaskId | null | undefined): string | null {
 function taskChipText(location: {
     readonly task?: LocationTaskId | null;
     readonly isDefaultStore?: boolean;
+    readonly isAway?: boolean;
 }): string | null {
     const label = taskLabel(location.task);
+    if (label !== null && location.task === 'borrower' && location.isAway === true) {
+        return `${label} · außer Haus`;
+    }
     return label !== null && location.task === 'store' && location.isDefaultStore === true
         ? `Standard-${label}`
         : label;
@@ -201,7 +207,8 @@ const taskChanged = computed(() => {
         (taskChoice.value === 'store' &&
             isDefaultStore.value !== (location.isDefaultStore ?? false)) ||
         (taskChoice.value === 'collection' &&
-            collectionAccepts.value !== (location.collectionAccepts ?? 'both'))
+            collectionAccepts.value !== (location.collectionAccepts ?? 'both')) ||
+        (taskChoice.value === 'borrower' && isAway.value !== (location.isAway ?? false))
     );
 });
 
@@ -275,6 +282,7 @@ function openDialog(next: Editing, event: Event): void {
     taskChoice.value = top?.task ?? 'none';
     isDefaultStore.value = top?.isDefaultStore ?? false;
     collectionAccepts.value = top?.collectionAccepts ?? 'both';
+    isAway.value = top?.isAway ?? false;
     touched.value = false;
     nameError.value = null;
     dialogError.value = null;
@@ -325,6 +333,7 @@ async function submit(): Promise<void> {
             {
                 defaultStore: isDefaultStore.value,
                 collectionAccepts: collectionAccepts.value,
+                ...(taskChoice.value === 'borrower' && { isAway: isAway.value }),
             },
         );
         if (!taskResult.ok) {
@@ -770,6 +779,11 @@ onMounted(() => {
             <label v-if="taskChoice === 'store'" class="kind-option">
                 <input v-model="isDefaultStore" type="checkbox" />
                 Standard-Lager (das erste Lager wird es automatisch)
+            </label>
+            <label v-if="taskChoice === 'borrower'" class="kind-option">
+                <input v-model="isAway" type="checkbox" data-testid="task-away" />
+                Für Verleih außer Haus (Lehrgang, Übung, Reparatur …; beim Verleihen ist dann ein
+                Grund Pflicht, höchstens ein Standort)
             </label>
             <fieldset v-if="taskChoice === 'collection'" class="kinds">
                 <legend class="field-label">Nimmt an</legend>

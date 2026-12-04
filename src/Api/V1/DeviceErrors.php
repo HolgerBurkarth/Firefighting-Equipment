@@ -15,6 +15,7 @@ use FirefightingEquipment\Device\DuplicateDeviceIdentifierException;
 use FirefightingEquipment\Device\DuplicateDeviceNameException;
 use FirefightingEquipment\Device\DuplicateDeviceScanCodeException;
 use FirefightingEquipment\Device\InvalidDeviceValueException;
+use FirefightingEquipment\Device\Loan\LoanReasonNotFoundException;
 use FirefightingEquipment\Device\LocationNotFoundException;
 use FirefightingEquipment\Device\Notice\NoticeNotFoundException;
 use FirefightingEquipment\Http\HttpException;
@@ -37,7 +38,8 @@ final class DeviceErrors
         return match (true) {
             $e instanceof InvalidDeviceValueException => HttpException::invalidRequest($e->getMessage()),
             $e instanceof DeviceTypeNotFoundException, $e instanceof LocationNotFoundException,
-            $e instanceof DeviceNotFoundException, $e instanceof NoticeNotFoundException => HttpException::notFound(),
+            $e instanceof DeviceNotFoundException, $e instanceof NoticeNotFoundException,
+            $e instanceof LoanReasonNotFoundException => HttpException::notFound(),
             $e instanceof DuplicateDeviceNameException => HttpException::nameTaken($e->getMessage()),
             $e instanceof DuplicateDeviceIdentifierException => HttpException::identifierTaken($e->getMessage()),
             $e instanceof DuplicateDeviceScanCodeException => HttpException::scanCodeTaken($e->getMessage()),

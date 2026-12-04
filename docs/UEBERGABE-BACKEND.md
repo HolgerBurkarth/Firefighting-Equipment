@@ -8,6 +8,29 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-04 – „Verleih außer Haus und verliehen (Backend)“
+
+Wunsch Phil (Immendingen, 04.12.2026), Plan `docs/PLAN-VERLEIH-AUSSER-HAUS.md`, Entscheidungen Holger. Nur Erweiterungen;
+kein neuer Status, `ClientApi` unverändert:
+
+- Migrationen 0074 `fe_locations.is_away` (höchstens ein Standort je Stadt über `away_key`, nur mit Aufgabe „Ausgeliehen
+  an“), 0075 `fe_device_loans.reason` (höchstens 100 Zeichen), 0076 `fe_loan_reasons` (Vorschläge für Gründe je Stadt).
+- `POST locations/{id}/task` nimmt `is_away` (bool, nur mit Aufgabe `borrower`, sonst 400; setzt man es an einem Standort,
+  verliert ein anderer es). Location-JSON hat `is_away`.
+- `POST loans` nimmt `reason`; beim Standort „Außer Haus“ (`is_away`) Pflicht (400), sonst freiwillig. Der Verlauf
+  („Verliehen“) bekommt den Kommentar „Grund: … · <Kommentar>“.
+- `GET loans`: je Verleih `reason` und `away`; dazu `away_location {id, name}|null` und `reasons [{id, name, active}]`;
+  `borrowers` ohne den Standort „Außer Haus“.
+- `GET loan-reasons` (`loans` Ansehen), `POST loan-reasons {name}` → 201, `POST loan-reasons/{id} {name?, active?}`
+  (`loans` Ändern; Name je Stadt eindeutig → 409 `name_taken`; nicht löschbar, nur deaktivierbar).
+- Jede Geräte-Antwort (`DeviceJson::summary`) hat `on_loan` (bool: steht bei einem Standort mit Aufgabe „Ausgeliehen an“
+  oder dessen Fach). `GET device-summary`: `devices.on_loan` und `devices.ready_on_loan` (die App zählt einsatzbereit =
+  ready − ready_on_loan).
+- Eine Buchung weg vom Leihnehmer (Umbuchen, Sammelaktion, Tausch, Wartung) schließt den offenen Verleih (`returned_at`).
+- Claude: `lend_equipment` mit `reason`, `list_loans` mit `reason`, `away`, `away_location`, `reasons`.
+- Tests: `LoanAwayTest`, `TenantRoutePermissionsTest`, angepasste Feldlisten (`DeviceCreateTest`, `DeviceListTest`,
+  `InspectionDueTest`, `DeviceSummaryTest`, `LocationEndpointsTest`).
+
 ## 2026-12-04 – „Freigaben und Zuordnung (Maskenverwaltung, M3)“
 
 Anmerkung Phil (Immendingen, 04.12.2026), Plan `docs/PLAN-MASKEN.md`, Entscheidungen Holger F2–F4. Nur Erweiterungen;

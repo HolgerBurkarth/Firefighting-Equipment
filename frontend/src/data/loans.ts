@@ -1,5 +1,6 @@
 import type { DeviceListItem } from '../api/devices';
 import type { Loan, LoanPlace, LoanState } from '../api/loans';
+import { daysBetween, localDateKey } from './changeTime';
 import { rankDevices } from './deviceSearch';
 import type { DashboardTile } from './dashboard';
 
@@ -22,26 +23,79 @@ export function dueText(loan: Pick<Loan, 'dueBackOn' | 'overdue' | 'daysOverdue'
 }
 
 export interface LoanGroup {
+    /** Eindeutig auf der Seite: `b<id>` je Leihnehmer, `a<grund>` je Grund außer Haus. */
+    readonly key: string;
+    /** Überschrift: Name des Leihnehmers bzw. der Grund. */
+    readonly title: string;
+    /** Verleih außer Haus (dann ist `title` der Grund und `borrower` der Standort „Außer Haus“). */
+    readonly away: boolean;
     readonly borrower: LoanPlace;
     readonly loans: readonly Loan[];
     readonly overdue: number;
 }
 
-/** Die Verleihe nach Leihnehmer (die Reihenfolge des Servers bleibt). */
+/** Ohne Grund (z. B. vor dem 04.12.2026 außer Haus verliehen). */
+export const NO_REASON = 'ohne Grund';
+
+const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+
+/**
+ * Übersicht „Unterwegs“ (Wunsch Phil, 04.12.2026): außer Haus nach Grund (natürlich sortiert, vorne), sonst nach
+ * Leihnehmer (Reihenfolge des Servers). Gleiche Gründe ohne Rücksicht auf Groß-/Kleinschreibung gehören zusammen.
+ */
 export function groupLoans(loans: readonly Loan[]): LoanGroup[] {
-    const groups: { borrower: LoanPlace; loans: Loan[] }[] = [];
+    const groups: {
+        key: string;
+        title: string;
+        away: boolean;
+        borrower: LoanPlace;
+        loans: Loan[];
+    }[] = [];
     for (const loan of loans) {
-        const group = groups.find((entry) => entry.borrower.id === loan.borrower.id);
+        const title = loan.away ? (loan.reason ?? NO_REASON) : loan.borrower.name;
+        const key = loan.away
+            ? `a${title.toLocaleLowerCase('de')}`
+            : `b${String(loan.borrower.id)}`;
+        const group = groups.find((entry) => entry.key === key);
         if (group === undefined) {
-            groups.push({ borrower: loan.borrower, loans: [loan] });
+            groups.push({ key, title, away: loan.away, borrower: loan.borrower, loans: [loan] });
         } else {
             group.loans.push(loan);
         }
     }
-    return groups.map((group) => ({
+    const away = groups
+        .filter((group) => group.away)
+        .sort((a, b) => collator.compare(a.title, b.title));
+    return [...away, ...groups.filter((group) => !group.away)].map((group) => ({
         ...group,
         overdue: group.loans.filter((loan) => loan.overdue).length,
     }));
+}
+
+/** „ausgegeben 01.12.2026 · seit 3 Tagen“ (Tage in der Ortszeit; am selben Tag „seit heute“). */
+export function lentSinceText(lentAt: string, today: string): string {
+    const day = localDateKey(new Date(lentAt));
+    const days = Math.max(0, daysBetween(day, today));
+    const since =
+        days === 0 ? 'seit heute' : days === 1 ? 'seit 1 Tag' : `seit ${String(days)} Tagen`;
+    return `ausgegeben ${germanDate(day)} · ${since}`;
+}
+
+/** Art des Verleihs im Fenster „Verleihen“. */
+export type LendKind = 'place' | 'away';
+
+/** Höchstlänge des Grundes (DeviceText::reason). */
+export const REASON_MAX_LENGTH = 100;
+
+/** Problem des Grundes oder null; Pflicht nur beim Verleih außer Haus. */
+export function reasonProblem(reason: string, required: boolean): string | null {
+    const text = reason.trim();
+    if (text === '') {
+        return required ? 'Bitte geben Sie den Grund an (z. B. Lehrgang).' : null;
+    }
+    return Array.from(text).length > REASON_MAX_LENGTH
+        ? `Der Grund darf höchstens ${String(REASON_MAX_LENGTH)} Zeichen lang sein.`
+        : null;
 }
 
 /** Zusammenfassung über der Liste: „7 verliehen, davon 2 überfällig“. */

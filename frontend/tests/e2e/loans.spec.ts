@@ -27,6 +27,7 @@ function admin(level: 'read' | 'write' = 'write') {
 
 const NACHBAR = { id: 80, name: 'FF Nachbar' };
 const SCHULE = { id: 81, name: 'Schule' };
+const AWAY = { id: 82, name: 'Außer Haus' };
 
 interface LoanRow {
     id: number;
@@ -34,9 +35,15 @@ interface LoanRow {
     borrower: { id: number; name: string };
     due: string | null;
     contact: string | null;
+    reason?: string | null;
 }
 
-function loansServer(options: { borrowers?: boolean; empty?: boolean } = {}) {
+function loansServer(options: { borrowers?: boolean; empty?: boolean; away?: boolean } = {}) {
+    const hasAway = options.away === true;
+    let reasons = [
+        { id: 1, name: 'Lehrgang', active: true },
+        { id: 2, name: 'Reparatur', active: true },
+    ];
     const hasBorrowers = options.borrowers ?? true;
     const catalog = [
         deviceJson(1, { identifier: 'M1' }),
@@ -87,8 +94,10 @@ function loansServer(options: { borrowers?: boolean; empty?: boolean } = {}) {
             comment: null,
             lent_at: '2026-11-01T08:00:00Z',
             lent_by: { id: 1, name: 'Thomas Keller' },
+            ...(hasAway && { reason: loan.reason ?? null, away: loan.borrower.id === AWAY.id }),
         })),
         borrowers: hasBorrowers ? [NACHBAR, SCHULE] : [],
+        ...(hasAway && { away_location: AWAY, reasons }),
         returns: [],
         labels: { borrower: 'Ausgeliehen an', returns: 'Rückgabe' },
     });
@@ -119,9 +128,15 @@ function loansServer(options: { borrowers?: boolean; empty?: boolean } = {}) {
                     borrower_location_id: number;
                     due_back_on?: string;
                     contact?: string;
+                    reason?: string;
                 };
                 posted.push(body);
-                const borrower = body.borrower_location_id === 80 ? NACHBAR : SCHULE;
+                const borrower =
+                    body.borrower_location_id === 80
+                        ? NACHBAR
+                        : body.borrower_location_id === AWAY.id
+                          ? AWAY
+                          : SCHULE;
                 const results = body.devices.map((entry) => {
                     const device = catalog.find((d) => d['id'] === entry.id) ?? {};
                     if (entry.id === 2) {
@@ -149,6 +164,7 @@ function loansServer(options: { borrowers?: boolean; empty?: boolean } = {}) {
                             borrower,
                             due: body.due_back_on ?? null,
                             contact: body.contact ?? null,
+                            reason: body.reason ?? null,
                         },
                     ];
                     return {
@@ -173,6 +189,19 @@ function loansServer(options: { borrowers?: boolean; empty?: boolean } = {}) {
                         borrower,
                     },
                 };
+            },
+            'POST api/v1/loan-reasons': (request: MockRequest): MockResponse => {
+                const name = (request.body as { name: string }).name;
+                const reason = { id: reasons.length + 1, name, active: true };
+                reasons = [...reasons, reason];
+                posted.push(request.body);
+                return { status: 201, body: { reason } };
+            },
+            'POST api/v1/loan-reasons/2': (request: MockRequest): MockResponse => {
+                const active = (request.body as { active: boolean }).active;
+                reasons = reasons.map((entry) => (entry.id === 2 ? { ...entry, active } : entry));
+                posted.push(request.body);
+                return { status: 200, body: { reason: reasons[1] } };
             },
         } as Record<string, ((request: MockRequest) => MockResponse) | MockResponse>,
     };
@@ -307,6 +336,78 @@ test.describe('Verleih mit Recht „Ändern“', () => {
             },
         ]);
         await expect(page.getByTestId('loan-group')).toHaveCount(2);
+    });
+
+    test('Außer Haus (Wunsch Phil, 04.12.2026): Art wählen, Grund Pflicht, Unterwegs nach Grund', async ({
+        page,
+    }) => {
+        server = loansServer({ away: true });
+        await page.goto('/firefighting/test/verleih');
+        await expect(page.getByTestId('on-the-road')).toHaveText('Unterwegs');
+        await expect(page.getByTestId('loan-since').first()).toHaveText(
+            'ausgegeben 01.11.2026 · seit 8 Tagen',
+        );
+        await page.getByTestId('lend-open').click();
+        const dialog = page.getByTestId('form-dialog');
+        await dialog.getByTestId('lend-code').fill('M1');
+        await dialog.getByTestId('lend-code').press('Enter');
+        await expect(dialog.getByTestId('lend-list')).toContainText('M1');
+        // Standard: an einen Standort, ohne Grund.
+        await expect(dialog.getByTestId('lend-kind-place')).toBeChecked();
+        await expect(dialog.getByTestId('lend-reason')).toHaveCount(0);
+        await dialog.getByTestId('lend-kind-away').check();
+        await expect(dialog.getByRole('combobox', { name: 'Ausgeliehen an' })).toHaveCount(0);
+        await dialog.getByRole('button', { name: 'Verleihen', exact: true }).click();
+        await expect(dialog).toContainText('Bitte geben Sie den Grund an (z. B. Lehrgang).');
+        expect(server.posted).toEqual([]);
+        await dialog.getByTestId('lend-reason-chip').filter({ hasText: 'Lehrgang' }).click();
+        await expect(dialog.getByTestId('lend-reason')).toHaveValue('Lehrgang');
+        await dialog.getByRole('button', { name: 'Verleihen', exact: true }).click();
+        await expect(page.getByTestId('loan-result')).toContainText('Außer Haus');
+        expect(server.posted).toEqual([
+            {
+                devices: [{ id: 1, version: 1 }],
+                borrower_location_id: 82,
+                reason: 'Lehrgang',
+            },
+        ]);
+        const groups = page.getByTestId('loan-group');
+        await expect(groups).toHaveCount(2);
+        await expect(groups.first().getByTestId('loan-group-away')).toHaveText('Außer Haus:');
+        await expect(groups.first()).toContainText('Lehrgang');
+        await expect(groups.first()).toContainText('M1');
+        await expect(groups.nth(1)).toContainText('FF Nachbar');
+    });
+
+    test('Gründe pflegen: anlegen und deaktivieren', async ({ page }) => {
+        server = loansServer({ away: true });
+        await page.goto('/firefighting/test/verleih');
+        const section = page.getByTestId('reasons-section');
+        await expect(section.getByRole('heading')).toHaveText('Gründe für „Außer Haus“');
+        await expect(section.getByTestId('reason-row')).toHaveCount(2);
+        await section.getByTestId('reason-add').click();
+        await expect(section).toContainText('Bitte geben Sie den Grund an');
+        await section.getByTestId('reason-new').fill('Übung');
+        await section.getByTestId('reason-add').click();
+        await expect(page.getByTestId('reason-notice')).toHaveText('Grund „Übung“ angelegt.');
+        await expect(section.getByTestId('reason-row')).toHaveCount(3);
+        await section
+            .getByTestId('reason-row')
+            .filter({ hasText: 'Reparatur' })
+            .getByTestId('reason-toggle')
+            .click();
+        await expect(page.getByTestId('reason-notice')).toHaveText(
+            'Grund „Reparatur“ deaktiviert.',
+        );
+        await expect(section.getByTestId('reason-inactive')).toHaveCount(1);
+        expect(server.posted).toEqual([{ name: 'Übung' }, { active: false }]);
+    });
+
+    test('ohne Standort „Außer Haus“ keine Art und keine Gründe', async ({ page }) => {
+        await page.goto('/firefighting/test/verleih');
+        await expect(page.getByTestId('reasons-section')).toHaveCount(0);
+        await page.getByTestId('lend-open').click();
+        await expect(page.getByTestId('lend-kind')).toHaveCount(0);
     });
 
     test('Verleihen: Vorschläge beim Tippen, Antippen fügt hinzu', async ({ page }) => {
@@ -626,7 +727,7 @@ test.describe('Rückgabe: Aushang und Rückgaben bearbeiten', () => {
         await page.goto('/firefighting/test/verleih');
         const jumps = page.getByTestId('loan-jumps');
         await expect(jumps.getByRole('button')).toHaveText([
-            'Verliehen',
+            'Unterwegs',
             /In der Rückgabe \(\d+\)/,
             'Rückgabe-Aushang',
         ]);
@@ -783,7 +884,7 @@ test.describe('Rückgabe direkt in die Sammelstelle (Runde 16)', () => {
         );
         await expect(page.getByTestId('in-returns')).toHaveCount(0);
         await expect(page.getByTestId('loan-jumps').getByRole('button')).toHaveText([
-            'Verliehen',
+            'Unterwegs',
             'Rückgabe-Aushang',
         ]);
         await place.getByTestId('renew-key').click();

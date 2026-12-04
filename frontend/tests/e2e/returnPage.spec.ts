@@ -33,9 +33,13 @@ const failOnce = new Set<string>();
 
 const LENT: Record<string, string> = { 'HRT 16': 'Atemschutzgerät', 'HRT 17': 'Atemschutzmaske' };
 
+/** GS1-Scan-Code des Etiketts von HRT 17 (Charge, dann GS, dann Seriennummer). */
+const GS1_HRT_17 = '0104006381333931' + '10A1' + '' + '21HRT17';
+
 function answer(request: MockRequest): MockResponse {
     checks.push(request.body);
-    const { code } = request.body as { code: string };
+    const { code: sent } = request.body as { code: string };
+    const code = sent === GS1_HRT_17 ? 'HRT 17' : sent;
     const type = LENT[code];
     return type !== undefined
         ? {
@@ -283,6 +287,27 @@ test.describe('Mit Schlüssel', () => {
         await expect(scanner).toHaveCount(0);
         await expect(page.getByTestId('return-row')).toHaveCount(2);
         await expect(page.getByTestId('return-code')).toBeFocused();
+        expect(await cameraCounts(page)).toEqual(cameraReleased(1));
+    });
+
+    test('Kamera (Wunsch Phil, 04.12.2026): QR-Code mit Nummer und GS1-DataMatrix mit Scan-Code', async ({
+        page,
+    }) => {
+        await fakeCamera(page, {
+            kind: 'codes',
+            symbols: [await barcode('HRT 16', 'QRCode'), await barcode(GS1_HRT_17, 'DataMatrix')],
+        });
+        await page.goto(`/firefighting/test/rueckgabe#schluessel=${KEY}`);
+        await page.getByTestId('return-scan').click();
+        const scanner = page.getByTestId('code-scanner');
+        const message = scanner.getByTestId('scanner-message');
+        await expect(message).toHaveText('HRT 16 (Atemschutzgerät) hinzugefügt.');
+        await showCode(page, 1);
+        await expect(message).toHaveText('HRT 17 (Atemschutzmaske) hinzugefügt.');
+        await scanner.getByRole('button', { name: 'Fertig' }).click();
+        await expect(page.getByTestId('return-row')).toHaveCount(2);
+        // Der Scan-Code geht mit dem Trennzeichen GS unverändert an den Server.
+        expect(checks).toContainEqual({ key: KEY, code: GS1_HRT_17 });
         expect(await cameraCounts(page)).toEqual(cameraReleased(1));
     });
 

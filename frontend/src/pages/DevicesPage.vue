@@ -788,7 +788,11 @@ const canBulk = computed(
                     </td>
                     <td class="cell-location">{{ device.location.path }}</td>
                     <td class="cell-status">
-                        <StatusBadge :status="device.status" :label="device.statusLabel" />
+                        <StatusBadge
+                            :status="device.status"
+                            :label="device.statusLabel"
+                            :on-loan="device.onLoan === true"
+                        />
                     </td>
                     <td class="cell-due" :class="`due-${due ?? 'none'}`">
                         <span class="due-label">Wartung: </span>

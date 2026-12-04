@@ -64,6 +64,8 @@ use FirefightingEquipment\Api\V1\Roles\PermissionCatalogHandler;
 use FirefightingEquipment\Api\V1\Roles\RoleAction;
 use FirefightingEquipment\Api\V1\Loans\LoanLendHandler;
 use FirefightingEquipment\Api\V1\Loans\LoanListHandler;
+use FirefightingEquipment\Api\V1\Loans\LoanReasonAction;
+use FirefightingEquipment\Api\V1\Loans\LoanReasonHandler;
 use FirefightingEquipment\Api\V1\Returns\PublicReturnHandler;
 use FirefightingEquipment\Api\V1\Returns\PublicReturnSuggestHandler;
 use FirefightingEquipment\Api\V1\Stock\StockHandler;
@@ -262,6 +264,9 @@ final class Routes
             ->add('POST', 'api/v1/locations/{id}/stock-rules', $write(Area::Locations), new StockHandler(save: true))
             ->add('GET', 'api/v1/loans', $read(Area::Loans), new LoanListHandler($clock))
             ->add('POST', 'api/v1/loans', $write(Area::Loans), new LoanLendHandler())
+            ->add('GET', 'api/v1/loan-reasons', $read(Area::Loans), new LoanReasonHandler(LoanReasonAction::List))
+            ->add('POST', 'api/v1/loan-reasons', $write(Area::Loans), new LoanReasonHandler(LoanReasonAction::Create))
+            ->add('POST', 'api/v1/loan-reasons/{id}', $write(Area::Loans), new LoanReasonHandler(LoanReasonAction::Update))
             ->add('POST', 'api/v1/loans/to-collection', $write(Area::Loans), new ReturnProcessHandler(ReturnProcess::ToCollection))
             ->add('POST', 'api/v1/loans/to-store', $write(Area::Loans), new ReturnProcessHandler(ReturnProcess::ToStore))
             ->add('POST', 'api/v1/return-points/{id}/renew', $write(Area::Loans), new ReturnPointHandler(true))

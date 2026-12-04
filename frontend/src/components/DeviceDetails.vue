@@ -52,7 +52,11 @@ function close(): Promise<void> {
     <div class="details-content">
         <section class="details-card" aria-label="Aktueller Stand" data-testid="details-state">
             <span class="details-location">{{ device.location.path }}</span>
-            <StatusBadge :status="device.status" :label="device.statusLabel" />
+            <StatusBadge
+                :status="device.status"
+                :label="device.statusLabel"
+                :on-loan="device.onLoan === true"
+            />
             <span class="details-due" :class="{ 'details-due-overdue': overdue }">
                 Nächste Wartung:
                 {{

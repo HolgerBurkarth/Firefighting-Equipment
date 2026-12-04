@@ -237,18 +237,23 @@ final readonly class LocationRepository
      * als Standard gewählt, verliert das bisherige die Markierung. Wiederholbar.
      *
      * @param string|null $collectionAccepts used, defective oder both (Sammelstelle, Standard both)
+     * @param bool|null   $isAway            Standort für den Verleih außer Haus (nur bei „Ausgeliehen an“, höchstens
+     *                                       einer je Stadt; ein anderer verliert das Kennzeichen); null = bisheriger Wert
      *
      * @throws LocationNotFoundException
      * @throws InvalidDeviceValueException  ungültige Annahme
      * @throws DeviceRuleViolationException Unterstandort, Aufgabe nicht freigeschaltet
      */
-    public function setTask(Tenant $tenant, int $id, ?LocationTask $task, bool $defaultStore, ?string $collectionAccepts): Location
+    public function setTask(Tenant $tenant, int $id, ?LocationTask $task, bool $defaultStore, ?string $collectionAccepts, ?bool $isAway = null): Location
     {
         if ($collectionAccepts !== null && !in_array($collectionAccepts, ['used', 'defective', 'both'], true)) {
             throw new InvalidDeviceValueException('Das Feld "collection_accepts" muss "used", "defective" oder "both" sein.');
         }
+        if ($isAway === true && $task !== LocationTask::Borrower) {
+            throw new InvalidDeviceValueException('„Für Verleih außer Haus“ gibt es nur bei der Aufgabe „Ausgeliehen an“.');
+        }
 
-        return $this->transaction(function () use ($tenant, $id, $task, $defaultStore, $collectionAccepts): int {
+        return $this->transaction(function () use ($tenant, $id, $task, $defaultStore, $collectionAccepts, $isAway): int {
             $row = $this->lockRow($tenant, $id, 'FOR UPDATE') ?? throw LocationNotFoundException::forId($id);
             $name = LocationName::fromString((string) $row['name']);
             if ($task !== LocationTask::Borrower) {
@@ -284,13 +289,19 @@ final readonly class LocationRepository
                 $this->pdo->prepare('UPDATE fe_locations SET is_default_store = 0, updated_at = UTC_TIMESTAMP() WHERE tenant_id = ? AND is_default_store = 1 AND id <> ?')
                     ->execute([$tenant->id, $id]);
             }
+            $away = $task === LocationTask::Borrower && ($isAway ?? (int) $row['is_away'] === 1);
+            if ($away) {
+                $this->pdo->prepare('UPDATE fe_locations SET is_away = 0, updated_at = UTC_TIMESTAMP() WHERE tenant_id = ? AND is_away = 1 AND id <> ?')
+                    ->execute([$tenant->id, $id]);
+            }
             $this->pdo->prepare(
-                'UPDATE fe_locations SET task = ?, is_default_store = ?, collection_accepts = ?, updated_at = UTC_TIMESTAMP()'
+                'UPDATE fe_locations SET task = ?, is_default_store = ?, collection_accepts = ?, is_away = ?, updated_at = UTC_TIMESTAMP()'
                 . ' WHERE id = ? AND tenant_id = ?',
             )->execute([
                 $task?->value,
                 (int) $isDefault,
                 $task === LocationTask::Collection ? ($collectionAccepts ?? 'both') : null,
+                (int) $away,
                 $id,
                 $tenant->id,
             ]);
@@ -338,7 +349,7 @@ final readonly class LocationRepository
      */
     private function lockRow(Tenant $tenant, int $id, string $mode): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT id, name, kind, parent_id, active FROM fe_locations WHERE id = ? AND tenant_id = ? ' . $mode);
+        $stmt = $this->pdo->prepare('SELECT id, name, kind, parent_id, active, is_away FROM fe_locations WHERE id = ? AND tenant_id = ? ' . $mode);
         $stmt->execute([$id, $tenant->id]);
         $row = $stmt->fetch();
 
@@ -443,7 +454,7 @@ final readonly class LocationRepository
         // Gezählt werden nur sichtbare Geräte.
         [$visible, $visibleParams] = $this->visibility->sql('d');
         $stmt = $this->pdo->prepare(
-            'SELECT l.id, l.name, l.kind, l.parent_id, l.active, l.task, l.is_default_store, l.collection_accepts, l.created_at, l.updated_at, COALESCE(c.devices, 0) AS devices'
+            'SELECT l.id, l.name, l.kind, l.parent_id, l.active, l.task, l.is_default_store, l.collection_accepts, l.is_away, l.created_at, l.updated_at, COALESCE(c.devices, 0) AS devices'
             . ' FROM fe_locations l LEFT JOIN ('
             . "SELECT d.location_id, COUNT(*) AS devices FROM fe_devices d WHERE d.tenant_id = ? AND d.status <> 'retired'" . $visible
             . ' GROUP BY d.location_id'
@@ -529,6 +540,7 @@ final readonly class LocationRepository
             $row['task'] === null ? null : LocationTask::from((string) $row['task']),
             (int) $row['is_default_store'] === 1,
             $row['collection_accepts'] === null ? null : (string) $row['collection_accepts'],
+            (int) $row['is_away'] === 1,
         );
     }
 
