@@ -10,7 +10,7 @@ import {
 } from './fixtures';
 import { adminOverview, assignableRolesJson, userJson } from './support/admin';
 import { horizontalOverflow, smallTargets, unreachableControls } from './support/layout';
-import { delegate } from './support/masterData';
+import { delegate, deviceTypeJson } from './support/masterData';
 
 /**
  * Benutzerverwaltung (`benutzer`, KONZEPT.md, "Bereiche des Admins", Benutzer): wartende
@@ -146,6 +146,19 @@ function userServer(respond: Respond = () => null) {
 
     const api: Record<string, (request: MockRequest) => MockResponse> = {
         'GET api/v1/roles': () => ({ status: 200, body: assignableRolesJson() }),
+        // Spezifikationen mit Freigabe für das Fenster „Bearbeiten“ (Maskenverwaltung, M4).
+        'GET api/v1/device-types': () => ({
+            status: 200,
+            body: {
+                device_types: [
+                    deviceTypeJson(1, 'Atemschutzmaske', 3, true, false, [
+                        { id: 4, name: 'Maskenbrille', requiresRelease: true },
+                        { id: 5, name: 'Standard' },
+                    ]),
+                    deviceTypeJson(2, 'Funkgerät', 1),
+                ],
+            },
+        }),
         // Wie UserBulkRoleHandler: eigenes Konto und „Live-Test Filter“ für Zoë (9) scheitern.
         'POST api/v1/users/bulk/role': (request) => {
             const replaced = respond(request);
@@ -214,6 +227,9 @@ function userServer(respond: Respond = () => null) {
             target['display_name'] = body['display_name'];
         });
         api[`DELETE ${path}`] = remove(id);
+        api[`POST ${path}/releases`] = change(id, (target, body) => {
+            target['releases'] = body['spec_ids'];
+        });
         // Wie UserRepository::setClaudeAccess bzw. endClaudeConnections.
         api[`POST ${path}/claude-access`] = change(id, (target, body) => {
             target['claude_access'] = body['access'];
@@ -447,6 +463,32 @@ test.describe('Benutzer', () => {
         await open(page);
         await page.getByTestId('user-8').locator('.col-name').click();
         await expect(page.getByRole('dialog', { name: 'Anna Berg bearbeiten' })).toBeVisible();
+    });
+
+    test('Freigaben: nur Spezifikationen mit Freigabe, gesendet nur geändert (M4)', async ({
+        page,
+        apiRequests,
+    }) => {
+        await open(page);
+        await page.getByRole('button', { name: 'Anna Berg bearbeiten' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Anna Berg bearbeiten' });
+        const releases = dialog.getByTestId('releases');
+        await expect(releases.getByRole('checkbox')).toHaveCount(1);
+        await expect(releases).toContainText('Atemschutzmaske: Maskenbrille');
+        await expect(releases).not.toContainText('Standard');
+        await dialog.getByTestId('release-4').check();
+        await dialog.getByRole('button', { name: 'Speichern' }).click();
+        await expect(page.getByTestId('success-notice')).toHaveText(
+            'Freigaben von Anna Berg gespeichert.',
+        );
+        expect(sent(apiRequests, 'POST', 'api/v1/users/8/releases')).toEqual([{ spec_ids: [4] }]);
+        expect(sent(apiRequests, 'POST', 'api/v1/users/8/display-name')).toEqual([]);
+
+        await page.getByRole('button', { name: 'Anna Berg bearbeiten' }).click();
+        await expect(dialog.getByTestId('release-4')).toBeChecked();
+        await dialog.getByRole('button', { name: 'Speichern' }).click();
+        await expect(dialog).toBeHidden();
+        expect(sent(apiRequests, 'POST', 'api/v1/users/8/releases')).toHaveLength(1);
     });
 
     test('Anzeigename und Rolle ändern, nur Geändertes senden', async ({ page, apiRequests }) => {

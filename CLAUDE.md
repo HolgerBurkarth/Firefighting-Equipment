@@ -2889,6 +2889,18 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   `assigned_to`. Freigaben `POST users/{id}/releases {spec_ids}` (`SpecReleaseRepository`, `users` Ändern, `UserJson.releases`);
   Übersicht `GET assignments` (`AssignmentListHandler`, `devices` Ansehen). JSON `assigned_to {id, name}|null` und
   `device_type.personal`. Kein Claude-Werkzeug, keine CSV-Spalte. Tests `DeviceAssignmentTest`.
+  App (M4): `assignedTo`, `deviceType.personal` (`src/api/devices.ts`, fehlen = keine), `postAssignSelf`,
+  `setDeviceTypePersonal`, `setUserReleases`, `fetchAssignments` (`src/api/assignments.ts`), Datenschicht `assignToMe`,
+  `setDeviceTypePersonal`, `saveReleases`, `loadAssignments`, Logik `src/data/assignments.ts`. Umbuchen (`DevicePage`): Abschnitt
+  `assignment` bei persönlichen Typen („Ihnen zugeordnet.“, „Zugeordnet an …“, „Niemandem zugeordnet.“), mit
+  `device.assign_self` Knopf „Mir zuordnen …“ (`assign-self`, nur einsatzbereit und frei; die Rückfrage nennt die bisherige, die
+  benutzt gemeldet wird), danach Bestätigung wie beim Speichern. Ausrüstungstypen: Kästchen „persönlich zuordenbar“, Chip
+  „persönlich“. Benutzer „Bearbeiten“: „Freigaben“ (`releases`, nur Spezifikationen mit Freigabe, nur mit `users` Ändern).
+  Gerätedetail „Bearbeiten“: „Zugeordnet an“ (nur persönliche Typen und `users` Ansehen; die Konten lädt erst das Feld), die
+  Stammdaten zeigen es. Seite „Zuordnungen“ (`AssignmentsPage`, `zuordnungen?typ=…&spezifikation=…`, Route `assignments`,
+  `devices` Ansehen, unter „Ausrüstung“; Link `assignments-link` in der Ausrüstungsliste, nur mit persönlichen Typen): je Person,
+  Suche. Tests Browser `assignments.spec.ts`, `users.spec.ts`, `deviceTypes.spec.ts`, Unit `assignments.spec.ts`,
+  `deviceForm.spec.ts`.
 - Einschränkung „Darf „in Wartung“ nicht setzen“ (seit 04.12.2026, Maskenverwaltung, M2, Anmerkung Phil; Migration 0070
   `fe_roles.restrict_no_maintenance`, CHECK: nie bei Admin): `Restriction::NoMaintenance` (`no_maintenance`, im Katalog,
   in `RoleJson`/`RoleFields`/`auth/me`; `Restriction::fromFlags`). `NoMaintenanceGuard` lehnt den Status „in Wartung“ ab

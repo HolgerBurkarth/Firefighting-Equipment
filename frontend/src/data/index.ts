@@ -1,4 +1,5 @@
 import type { ApiError, ApiResult } from '../api/client';
+import { fetchAssignments, type AssignmentOverview } from '../api/assignments';
 import { postBulkInspectionDue, postBulkState } from '../api/deviceBulk';
 import {
     postImport,
@@ -27,12 +28,15 @@ import {
     type SwapRequest,
     postQueuedSwap,
     type SwapResponse,
+    postAssignSelf,
+    type AssignSelfResponse,
 } from '../api/devices';
 import {
     createDeviceType,
     renameDeviceType as postDeviceTypeName,
     setDeviceTypeActive as postDeviceTypeActive,
     setDeviceTypeSingleUse as postDeviceTypeSingleUse,
+    setDeviceTypePersonal as postDeviceTypePersonal,
     createDeviceSpec,
     updateDeviceSpec,
     type DeviceType,
@@ -68,6 +72,7 @@ import {
     endUserClaudeConnections,
     rejectUser as postReject,
     setUserClaudeAccess,
+    setUserReleases,
     setUserLocked as postLocked,
     postBulkRole,
     BULK_ROLE_MAX_USERS,
@@ -237,6 +242,14 @@ export async function setDeviceTypeSingleUse(
     return afterMasterDataChange(await postDeviceTypeSingleUse(id, singleUse), deviceTypeStore);
 }
 
+/** Persönlich zuordenbar bzw. nicht (Maskenverwaltung, M3). */
+export async function setDeviceTypePersonal(
+    id: number,
+    personal: boolean,
+): Promise<ApiResult<DeviceType>> {
+    return afterMasterDataChange(await postDeviceTypePersonal(id, personal), deviceTypeStore);
+}
+
 /**
  * Spezifikationen eines Typs speichern (Maskenverwaltung, M1): nacheinander, beim ersten Fehler Ende
  * (die schon gesendeten bleiben gespeichert). Danach laden die Listen neu wie bei jeder Änderung.
@@ -316,6 +329,30 @@ export async function saveInspectionDue(
     request: DeviceActionBase & { readonly nextInspectionDue: string | null },
 ): Promise<ApiResult<DeviceDetail>> {
     return afterDeviceChange(await postInspectionDue(id, request));
+}
+
+/**
+ * „Mir zuordnen“ (Maskenverwaltung, M3): beide Stände (die zugeordnete und die ersetzte, jetzt
+ * „benutzt“) übernehmen, die Listen laden neu. 409 version_conflict übernimmt den aktuellen Stand.
+ */
+export async function assignToMe(
+    id: number,
+    request: DeviceActionBase,
+): Promise<ApiResult<AssignSelfResponse>> {
+    const result = await postAssignSelf(id, request);
+    if (result.ok) {
+        deviceStore.upsert(result.data.device);
+        if (result.data.previous !== null) {
+            deviceStore.upsert(result.data.previous);
+        }
+        refreshDeviceLists();
+    } else if (result.error.code === 'version_conflict') {
+        const current = conflictDevice(result.error.details);
+        if (current !== null) {
+            deviceStore.upsert(current);
+        }
+    }
+    return result;
 }
 
 /**
@@ -593,6 +630,14 @@ export async function setClaudeAccess(
     return afterUserChange(await setUserClaudeAccess(id, access));
 }
 
+/** Freigaben eines Kontos ersetzen (Maskenverwaltung, M3). */
+export async function saveReleases(
+    id: number,
+    specIds: readonly number[],
+): Promise<ApiResult<AdminUser>> {
+    return afterUserChange(await setUserReleases(id, specIds));
+}
+
 /** Alle Claude-Verbindungen eines Kontos trennen (der Zugang bleibt). */
 export async function endClaudeConnections(id: number): Promise<ApiResult<AdminUser>> {
     return afterUserChange(await endUserClaudeConnections(id));
@@ -664,6 +709,14 @@ export function deviceHistory(id: number): DeviceHistory {
  * Prüffristen vom Server (GET inspection-due), nur im Modus `server` der Geräteliste (zu viele
  * Geräte für die lokale Liste); sonst rechnet die Seite mit `inspectionOverview` lokal.
  */
+/** Übersicht „Zuordnungen“ (Maskenverwaltung, M4; GET assignments, ohne Zwischenspeicher). */
+export function loadAssignments(filter: {
+    readonly deviceTypeId?: number;
+    readonly specId?: number;
+}): Promise<ApiResult<AssignmentOverview>> {
+    return fetchAssignments(filter);
+}
+
 export function fetchServerInspections(): Promise<ApiResult<InspectionOverview>> {
     return fetchInspectionOverview({
         days: INSPECTION_WINDOW_DAYS,

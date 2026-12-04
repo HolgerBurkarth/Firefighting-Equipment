@@ -470,6 +470,10 @@ const canBulkState = computed(
     () =>
         can(currentPermissions.value, 'book.move') || can(currentPermissions.value, 'book.status'),
 );
+/** Link „Zuordnungen“ nur, wenn es persönlich zuordenbare Typen gibt (Maskenverwaltung, M4). */
+const hasPersonalTypes = computed(() =>
+    (deviceTypeStore.state.types ?? []).some((type) => type.personal === true),
+);
 /** Auswahl nur mit Sammelaktionen und mindestens einer davon. */
 const canBulk = computed(
     () => can(currentPermissions.value, 'devices.bulk') && (canBulkDue.value || canBulkState.value),
@@ -488,6 +492,13 @@ const canBulk = computed(
         >
             {{ exporting ? 'Export läuft …' : 'Export (CSV)' }}
         </button>
+        <RouterLink
+            v-if="hasPersonalTypes"
+            class="btn"
+            :to="{ name: 'assignments' }"
+            data-testid="assignments-link"
+            >Zuordnungen</RouterLink
+        >
         <RouterLink v-if="canImport" class="btn" :to="{ name: 'device-import' }"
             >Import (CSV)</RouterLink
         >

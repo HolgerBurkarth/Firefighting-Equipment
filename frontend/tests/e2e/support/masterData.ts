@@ -195,12 +195,14 @@ export function deviceTypeJson(
     active = true,
     singleUse = false,
     specs: readonly TestSpec[] = [],
+    personal = false,
 ): Record<string, unknown> {
     return {
         id,
         name,
         active,
         single_use: singleUse,
+        personal,
         ...(specs.length > 0 && {
             specs: specs.map((spec) => ({
                 id: spec.id,
@@ -223,6 +225,8 @@ export interface TestDeviceType {
     readonly active?: boolean;
     readonly singleUse?: boolean;
     readonly specs?: readonly TestSpec[];
+    /** Persönlich zuordenbar (Maskenverwaltung, M3). */
+    readonly personal?: boolean;
 }
 
 /** Spezifikation eines Ausrüstungstyps im Test (Maskenverwaltung, M1). */
@@ -254,6 +258,7 @@ export function deviceTypeServer(
             type.active ?? true,
             type.singleUse ?? false,
             type.specs ?? [],
+            type.personal ?? false,
         );
     const action = (request: MockRequest): MockResponse => {
         const replaced = respond(request);
@@ -261,7 +266,7 @@ export function deviceTypeServer(
             return replaced;
         }
         const match =
-            /^api\/v1\/device-types\/(\d+)\/(rename|activate|deactivate|single-use)$/.exec(
+            /^api\/v1\/device-types\/(\d+)\/(rename|activate|deactivate|single-use|personal)$/.exec(
                 request.path,
             );
         if (match === null) {
@@ -276,7 +281,9 @@ export function deviceTypeServer(
                   ? { ...type, name: String(sent['name']).trim() }
                   : match[2] === 'single-use'
                     ? { ...type, singleUse: sent['single_use'] === true }
-                    : { ...type, active: match[2] === 'activate' },
+                    : match[2] === 'personal'
+                      ? { ...type, personal: sent['personal'] === true }
+                      : { ...type, active: match[2] === 'activate' },
         );
         const changed = types.find((type) => type.id === id);
         if (changed === undefined) {
@@ -353,7 +360,7 @@ export function deviceTypeServer(
         },
     };
     for (const type of initial) {
-        for (const path of ['rename', 'activate', 'deactivate', 'single-use']) {
+        for (const path of ['rename', 'activate', 'deactivate', 'single-use', 'personal']) {
             api[`POST api/v1/device-types/${String(type.id)}/${path}`] = action;
         }
         api[`POST api/v1/device-types/${String(type.id)}/specs`] = specAction;

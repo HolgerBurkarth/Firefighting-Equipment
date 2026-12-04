@@ -2,7 +2,9 @@
 import { computed, reactive, ref, shallowRef, useId, watch } from 'vue';
 import type { ApiError } from '../api/client';
 import { conflictDeviceDetail, type DeviceDetail } from '../api/devices';
-import { deviceTypeStore, saveDeviceFields } from '../data';
+import { allows } from '../api/permissions';
+import { currentPermissions } from '../auth/session';
+import { deviceTypeStore, saveDeviceFields, userStore } from '../data';
 import { MAX_COMMENT_LENGTH } from '../data/booking';
 import {
     commentPart,
@@ -105,6 +107,7 @@ const typeValue = computed({
     set: (value: string) => {
         if (Number(value) !== form.value.deviceTypeId) {
             form.value.specId = null;
+            form.value.assignedToId = null;
         }
         form.value.deviceTypeId = Number(value);
     },
@@ -145,6 +148,46 @@ const specValue = computed({
     get: () => (form.value.specId === null ? NO_SPEC : String(form.value.specId)),
     set: (value: string) => {
         form.value.specId = value === NO_SPEC ? null : Number(value);
+    },
+});
+
+/** „Zugeordnet an“ nur mit Ansehen der Benutzer (Liste der Konten) und bei persönlichen Typen. */
+const canAssign = computed(() => allows(currentPermissions.value, 'users', 'read'));
+const NOBODY = 'none';
+const showsAssignment = computed(
+    () =>
+        canAssign.value &&
+        (deviceTypeStore.state.types ?? []).some(
+            (type) => type.id === form.value.deviceTypeId && type.personal === true,
+        ),
+);
+
+/** Aktive, nicht gesperrte Konten und die bisherige Person (auch gesperrt bzw. gelöscht). */
+const assignOptions = computed((): SelectOption[] => {
+    const current = base.value.assignedTo;
+    const users = (userStore.state.users ?? []).filter(
+        (user) => (user.status === 'active' && !user.locked) || user.id === current?.id,
+    );
+    const options = users
+        .map((user) => ({ value: String(user.id), label: user.label }))
+        .sort((a, b) => compareNames(a.label, b.label));
+    if (current !== undefined && !users.some((user) => user.id === current.id)) {
+        options.push({ value: String(current.id), label: current.name });
+    }
+    return [{ value: NOBODY, label: 'niemand' }, ...options];
+});
+
+// Die Konten erst laden, wenn „Zugeordnet an“ zu sehen ist (nur bei persönlichen Typen).
+watch([open, showsAssignment], ([isOpen, shows]) => {
+    if (isOpen && shows) {
+        void userStore.refresh('open');
+    }
+});
+
+const assignValue = computed({
+    get: () => (form.value.assignedToId === null ? NOBODY : String(form.value.assignedToId)),
+    set: (value: string) => {
+        form.value.assignedToId = value === NOBODY ? null : Number(value);
     },
 });
 
@@ -238,6 +281,13 @@ async function submit(): Promise<void> {
             label="Spezifikation"
             :options="specOptions"
         />
+        <template v-if="showsAssignment">
+            <AppSelect v-model="assignValue" label="Zugeordnet an" :options="assignOptions" />
+            <p class="field-hint" data-testid="assign-hint">
+                Ohne Freigabe-Prüfung. Hat die Person schon eine Ausrüstung dieses Typs, verliert
+                diese die Zuordnung (der Status bleibt).
+            </p>
+        </template>
         <label v-for="field in TEXT_FIELDS" :key="field.key" class="field">
             <span class="field-label">{{ field.label }} (optional)</span>
             <input

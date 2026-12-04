@@ -194,6 +194,27 @@ test.describe('Ausrüstungstypen (PC)', () => {
         ]);
     });
 
+    test('Persönlich zuordenbar: ankreuzen und Chip (Maskenverwaltung, M4)', async ({
+        page,
+        apiRequests,
+    }) => {
+        await open(page);
+        const form = dialog(page);
+        await page.getByRole('button', { name: 'Atemschutzmaske bearbeiten' }).click();
+        await expect(form.getByTestId('personal')).not.toBeChecked();
+        await form.getByTestId('personal').check();
+        await form.getByRole('button', { name: 'Speichern' }).click();
+        await expect(page.getByTestId('success-notice')).toHaveText(
+            '„Atemschutzmaske“ ist jetzt persönlich zuordenbar.',
+        );
+        await expect(page.getByTestId('personal-2')).toHaveText('persönlich');
+        expect(
+            apiRequests
+                .filter((request) => request.method === 'POST')
+                .map((request) => [request.path, request.body]),
+        ).toEqual([['api/v1/device-types/2/personal', { personal: true }]]);
+    });
+
     test('Spezifikationen: anlegen, „nur mit Freigabe“, umbenennen, deaktivieren', async ({
         page,
         apiRequests,

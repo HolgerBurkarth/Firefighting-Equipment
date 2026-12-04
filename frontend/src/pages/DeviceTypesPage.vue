@@ -15,6 +15,7 @@ import {
     setDeviceTypeActive,
     saveDeviceSpecs,
     setDeviceTypeSingleUse,
+    setDeviceTypePersonal,
 } from '../data';
 import {
     newSpecDraft,
@@ -82,6 +83,8 @@ const dialogOpen = ref(false);
 const name = ref('');
 /** Einmalgerät (Phase 2, P2.3): wird nach dem Einsatz ersetzt statt gewartet. */
 const singleUse = ref(false);
+/** Persönlich zuordenbar („Mir zuordnen“, Maskenverwaltung M3). */
+const personal = ref(false);
 /** Spezifikationen des Typs (Maskenverwaltung, M1), z. B. Standard, Maskenbrille. */
 const specs = ref<SpecDraft[]>([]);
 const specsTouched = ref(false);
@@ -109,6 +112,7 @@ const unsaved = computed(
         dialogOpen.value &&
         (name.value !== initialName.value ||
             singleUse.value !== (editing.value?.singleUse === true) ||
+            personal.value !== (editing.value?.personal === true) ||
             pendingSpecs.value.length > 0),
 );
 useUnsavedInput(() => unsaved.value);
@@ -136,6 +140,7 @@ function openDialog(type: DeviceType | null, event: Event): void {
     editing.value = type;
     name.value = type?.name ?? '';
     singleUse.value = type?.singleUse === true;
+    personal.value = type?.personal === true;
     specs.value = specDraftsOf(type);
     specsTouched.value = false;
     touched.value = false;
@@ -162,8 +167,9 @@ async function submit(): Promise<void> {
     }
     const nameChanged = name.value !== current?.name;
     const singleUseChanged = singleUse.value !== (current?.singleUse === true);
+    const personalChanged = personal.value !== (current?.personal === true);
     const specChanges = pendingSpecs.value;
-    if (!nameChanged && !singleUseChanged && specChanges.length === 0) {
+    if (!nameChanged && !singleUseChanged && !personalChanged && specChanges.length === 0) {
         dialogOpen.value = false;
         return;
     }
@@ -194,6 +200,15 @@ async function submit(): Promise<void> {
         }
         saved = result.data;
     }
+    if (personalChanged && saved !== null) {
+        const result = await setDeviceTypePersonal(saved.id, personal.value);
+        if (!result.ok) {
+            busy.value = false;
+            dialogError.value = result.error;
+            return;
+        }
+        saved = result.data;
+    }
     if (specChanges.length > 0 && saved !== null) {
         const result = await saveDeviceSpecs(saved.id, specChanges);
         if (result !== null && !result.ok) {
@@ -217,9 +232,13 @@ async function submit(): Promise<void> {
     }
     const specText =
         specChanges.length > 0 ? ` Spezifikationen von „${saved.name}“ gespeichert.` : '';
-    const flag = singleUseChanged
-        ? ` „${saved.name}“ ist ${singleUse.value ? 'jetzt ein Einmalgerät' : 'kein Einmalgerät mehr'}.`
-        : '';
+    const flag =
+        (singleUseChanged
+            ? ` „${saved.name}“ ist ${singleUse.value ? 'jetzt ein Einmalgerät' : 'kein Einmalgerät mehr'}.`
+            : '') +
+        (personalChanged
+            ? ` „${saved.name}“ ist ${personal.value ? 'jetzt persönlich zuordenbar' : 'nicht mehr persönlich zuordenbar'}.`
+            : '');
     success.value = !nameChanged
         ? `${flag}${specText}`.trim()
         : `${
@@ -411,6 +430,13 @@ onMounted(() => {
                             <span v-if="type.singleUse === true" class="badge badge-used">
                                 Einmalgerät
                             </span>
+                            <span
+                                v-if="type.personal === true"
+                                class="badge badge-ready"
+                                :data-testid="`personal-${String(type.id)}`"
+                            >
+                                persönlich
+                            </span>
                             <span v-if="!type.active" class="badge badge-retired">
                                 deaktiviert
                             </span>
@@ -489,6 +515,15 @@ onMounted(() => {
             Einmalgeräte werden nach dem Einsatz ersetzt statt gewartet. Rollen mit der
             Einschränkung „Bei Einmalgeräten nur „Benutzt melden““ dürfen sie nur als benutzt
             melden.
+        </p>
+        <label class="check">
+            <input v-model="personal" type="checkbox" data-testid="personal" />
+            Persönlich zuordenbar
+        </label>
+        <p class="extra-text">
+            Jede Person hat höchstens eine Ausrüstung dieses Typs, z. B. ihre Atemschutzmaske.
+            Rollen mit „Mir zuordnen“ ordnen sie sich selbst zu; die bisherige wird dabei als
+            benutzt gemeldet.
         </p>
         <fieldset class="spec-fields" data-testid="spec-fields">
             <legend class="field-label">Spezifikationen (optional)</legend>

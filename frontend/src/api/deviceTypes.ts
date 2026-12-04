@@ -49,6 +49,8 @@ export interface DeviceType {
     readonly deviceCount: number;
     /** Einmalgerät: wird nach dem Einsatz ersetzt statt gewartet (Phase 2, P2.3); fehlt = nein. */
     readonly singleUse?: true;
+    /** Persönlich zuordenbar („Mir zuordnen“, Maskenverwaltung M3); fehlt = nein. */
+    readonly personal?: true;
     /** Spezifikationen nach Name; fehlt = keine. */
     readonly specs?: readonly DeviceSpec[];
 }
@@ -77,6 +79,7 @@ export function parseDeviceType(json: unknown): DeviceType | null {
         active,
         deviceCount,
         ...(json['single_use'] === true && { singleUse: true as const }),
+        ...(json['personal'] === true && { personal: true as const }),
         ...(specs.length > 0 && { specs }),
     };
 }
@@ -202,6 +205,19 @@ export function setDeviceTypeSingleUse(
     return apiRequest(`device-types/${String(id)}/single-use`, parseDeviceTypeResponse, {
         method: 'POST',
         body: { single_use: singleUse },
+        ...(fetchFn && { fetchFn }),
+    });
+}
+
+/** POST device-types/{id}/personal (Admin, wiederholbar): persönlich zuordenbar oder nicht. */
+export function setDeviceTypePersonal(
+    id: number,
+    personal: boolean,
+    fetchFn?: typeof fetch,
+): Promise<ApiResult<DeviceType>> {
+    return apiRequest(`device-types/${String(id)}/personal`, parseDeviceTypeResponse, {
+        method: 'POST',
+        body: { personal },
         ...(fetchFn && { fetchFn }),
     });
 }

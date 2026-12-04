@@ -21,6 +21,9 @@ const entries = computed<{ label: string; value: string | null; multiline?: bool
     ...(props.device.spec === undefined
         ? []
         : [{ label: 'Spezifikation', value: props.device.spec.name }]),
+    ...(props.device.deviceType.personal === true
+        ? [{ label: 'Zugeordnet an', value: props.device.assignedTo?.name ?? null }]
+        : []),
     { label: 'Seriennummer', value: props.device.serialNumber },
     { label: 'Hersteller', value: props.device.manufacturer },
     { label: 'Modell', value: props.device.model },

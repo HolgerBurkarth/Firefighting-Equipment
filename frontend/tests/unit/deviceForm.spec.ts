@@ -132,12 +132,29 @@ describe('Bearbeiten', () => {
         });
     });
 
+    it('Zuordnung: geändert, geleert, beim Typwechsel nicht mitgesendet (M4)', () => {
+        const assigned = { ...device, assignedTo: { id: 7, name: 'Anna' } };
+        const form = editFormFromDevice(assigned);
+        expect(form.assignedToId).toBe(7);
+        expect(editFormChanges(assigned, form)).toEqual({});
+        expect(editFormChanges(assigned, { ...form, assignedToId: 8 })).toEqual({
+            assignedToId: 8,
+        });
+        expect(editFormChanges(assigned, { ...form, assignedToId: null })).toEqual({
+            assignedToId: null,
+        });
+        expect(editFormChanges(assigned, { ...form, deviceTypeId: 2, assignedToId: null })).toEqual(
+            { deviceTypeId: 2 },
+        );
+    });
+
     it('ohne Änderung nichts zu senden', () => {
         const form = editFormFromDevice(device);
         expect(form).toEqual({
             identifier: 'M5',
             deviceTypeId: 1,
             specId: null,
+            assignedToId: null,
             serialNumber: 'SN-5',
             manufacturer: 'Dräger',
             model: '',

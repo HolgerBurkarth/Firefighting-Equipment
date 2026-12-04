@@ -139,6 +139,8 @@ export interface DeviceEditForm {
     deviceTypeId: number;
     /** Spezifikation; null = keine. */
     specId: number | null;
+    /** Zugeordnet an (Konto, Maskenverwaltung M4); null = niemand. */
+    assignedToId: number | null;
     serialNumber: string;
     manufacturer: string;
     model: string;
@@ -154,6 +156,7 @@ export function editFormFromDevice(device: DeviceDetail): DeviceEditForm {
         identifier: device.identifier,
         deviceTypeId: device.deviceType.id,
         specId: device.spec?.id ?? null,
+        assignedToId: device.assignedTo?.id ?? null,
         serialNumber: device.serialNumber ?? '',
         manufacturer: device.manufacturer ?? '',
         model: device.model ?? '',
@@ -198,6 +201,13 @@ export function editFormChanges(device: DeviceDetail, form: DeviceEditForm): Dev
     // Ein Typwechsel ohne Spezifikation leert sie beim Server von selbst.
     if (form.specId !== (device.spec?.id ?? null) && !(typeChanged && form.specId === null)) {
         changes.specId = form.specId;
+    }
+    // Ebenso die Zuordnung: ein Typwechsel beendet sie beim Server.
+    if (
+        form.assignedToId !== (device.assignedTo?.id ?? null) &&
+        !(typeChanged && form.assignedToId === null)
+    ) {
+        changes.assignedToId = form.assignedToId;
     }
     const serialNumber = textValue(form.serialNumber);
     if (serialNumber !== device.serialNumber) {
