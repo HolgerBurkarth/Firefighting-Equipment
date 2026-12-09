@@ -211,7 +211,7 @@ test.describe('Admin', () => {
         await page.getByRole('combobox', { name: 'Ausrüstungstyp' }).click();
         await page.getByRole('option', { name: 'Atemschutzmaske', exact: true }).click();
         await expect(page).toHaveURL(/zuordnungen\?typ=1$/);
-        await page.getByRole('combobox', { name: 'Spezifikation' }).click();
+        await page.getByRole('combobox', { name: 'Merkmal' }).click();
         await page.getByRole('option', { name: 'Maskenbrille', exact: true }).click();
         await expect(page).toHaveURL(/zuordnungen\?typ=1&spezifikation=4$/);
         await expect(page.getByTestId('assignment-count')).toHaveText('0 zugeordnete Ausrüstungen');

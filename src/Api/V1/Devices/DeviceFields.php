@@ -8,6 +8,7 @@ use FirefightingEquipment\Device\Booking\ClientRef;
 use FirefightingEquipment\Device\DeviceChanges;
 use FirefightingEquipment\Device\DeviceDate;
 use FirefightingEquipment\Device\DeviceException;
+use FirefightingEquipment\Device\DeviceFeatureStore;
 use FirefightingEquipment\Device\DeviceField;
 use FirefightingEquipment\Device\DeviceIdentifier;
 use FirefightingEquipment\Device\DeviceReinstatement;
@@ -47,7 +48,7 @@ final class DeviceFields
     {
         self::rejectUnknown($context, [
             'identifier', 'scan_code', 'device_type_id', 'location_id', 'status', 'serial_number', 'manufacturer',
-            'model', 'procured_on', 'next_inspection_due', 'note', 'comment', 'spec_id',
+            'model', 'procured_on', 'next_inspection_due', 'note', 'comment', 'spec_id', 'spec_ids',
         ]);
 
         return new NewDevice(
@@ -62,7 +63,7 @@ final class DeviceFields
             self::date($context, 'next_inspection_due', self::DUE_SUBJECT),
             DeviceText::field($context->optionalStringField('note'), DeviceField::Note),
             ScanCode::fromString($context->optionalStringField('scan_code')),
-            $context->optionalIntField('spec_id', 1, self::MAX_ID),
+            self::specIds($context) ?? [],
         );
     }
 
@@ -75,18 +76,22 @@ final class DeviceFields
     public static function changes(RequestContext $context): DeviceChanges
     {
         $keys = array_map(static fn (DeviceField $f): string => $f->bodyKey(), DeviceField::cases());
-        self::rejectUnknown($context, ['version', 'comment', ...$keys]);
+        self::rejectUnknown($context, ['version', 'comment', 'spec_ids', ...$keys]);
 
         $values = [];
+        $specIds = self::specIds($context);
+        if ($specIds !== null) {
+            $values[DeviceField::Spec->value] = $specIds;
+        }
         foreach (DeviceField::cases() as $field) {
-            if (!$context->hasField($field->bodyKey())) {
+            if ($field === DeviceField::Spec || !$context->hasField($field->bodyKey())) {
                 continue;
             }
             $values[$field->value] = match ($field) {
                 DeviceField::Identifier => DeviceIdentifier::fromString($context->stringField($field->bodyKey())),
                 DeviceField::ScanCode => ScanCode::fromString($context->optionalStringField($field->bodyKey())),
                 DeviceField::DeviceType => $context->intField($field->bodyKey(), 1, self::MAX_ID),
-                DeviceField::Spec, DeviceField::AssignedTo => $context->optionalIntField($field->bodyKey(), 1, self::MAX_ID),
+                DeviceField::AssignedTo => $context->optionalIntField($field->bodyKey(), 1, self::MAX_ID),
                 DeviceField::ProcuredOn => self::date($context, $field->bodyKey(), $field->subject()),
                 default => DeviceText::field($context->optionalStringField($field->bodyKey()), $field),
             };
@@ -375,6 +380,43 @@ final class DeviceFields
      *
      * @throws HttpException 400 invalid_request
      */
+    /**
+     * Merkmale aus spec_ids (Liste von IDs) oder, für alte Apps, spec_id (eine ID oder null = keine); null = keines
+     * der Felder. Beide zugleich → 400.
+     *
+     * @return list<int>|null aufsteigend ohne doppelte
+     *
+     * @throws HttpException 400 invalid_request
+     */
+    public static function specIds(RequestContext $context): ?array
+    {
+        if ($context->hasField('spec_ids') && $context->hasField('spec_id')) {
+            throw HttpException::invalidRequest('Bitte nur "spec_ids" angeben, nicht zusätzlich "spec_id".');
+        }
+        if ($context->hasField('spec_id')) {
+            $id = $context->optionalIntField('spec_id', 1, self::MAX_ID);
+
+            return $id === null ? [] : [$id];
+        }
+        if (!$context->hasField('spec_ids')) {
+            return null;
+        }
+        $value = $context->body['spec_ids'];
+        if (!is_array($value) || !array_is_list($value) || count($value) > DeviceFeatureStore::MAX_FEATURES) {
+            throw HttpException::invalidRequest(sprintf('"spec_ids" muss eine Liste mit höchstens %d IDs sein.', DeviceFeatureStore::MAX_FEATURES));
+        }
+        $ids = [];
+        foreach ($value as $id) {
+            if (!is_int($id) || $id < 1 || $id > self::MAX_ID) {
+                throw HttpException::invalidRequest('"spec_ids" darf nur positive Ganzzahlen enthalten.');
+            }
+            $ids[$id] = $id;
+        }
+        ksort($ids);
+
+        return array_values($ids);
+    }
+
     public static function rejectUnknown(RequestContext $context, array $allowed): void
     {
         foreach (array_keys($context->body) as $key) {

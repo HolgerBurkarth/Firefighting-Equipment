@@ -17,6 +17,8 @@ final readonly class DeviceSpec
         public DeviceSpecName $name,
         public bool $requiresRelease,
         public bool $active,
+        /** Tauschregel (Merkmale, docs/PLAN-MERKMALE.md) */
+        public SwapRule $swapRule = SwapRule::Match,
     ) {
     }
 }

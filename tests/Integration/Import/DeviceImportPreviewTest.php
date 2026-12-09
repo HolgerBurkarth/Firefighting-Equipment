@@ -41,7 +41,7 @@ final class DeviceImportPreviewTest extends ImportApiTestCase
         self::assertSame(';', $preview['delimiter']);
         self::assertSame('Semikolon', $preview['delimiter_label']);
         self::assertSame(
-            array_values(array_diff(DeviceCsv::DEVICE_HEADER, ['Scan-Code', 'Spezifikation'])),
+            array_values(array_diff(DeviceCsv::DEVICE_HEADER, ['Scan-Code', 'Merkmale'])),
             $preview['columns'],
             'frühere Überschriften, angezeigt mit den neuen',
         );

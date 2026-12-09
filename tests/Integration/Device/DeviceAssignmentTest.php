@@ -264,10 +264,10 @@ final class DeviceAssignmentTest extends DeviceApiTestCase
         $denied = $this->swap($out['id'], $standard['id']);
         self::assertSame(409, $denied->statusCode());
         self::assertSame(
-            'MA-01 (Maskenbrille) lässt sich nicht durch MA-09 (Standard) ersetzen: Die Spezifikation muss gleich sein.',
+            'MA-01 (Maskenbrille) lässt sich nicht durch MA-09 (Standard) ersetzen: Beim Merkmal „Maskenbrille“ müssen beide gleich sein.',
             self::json($denied)['message'],
         );
-        self::assertSame(409, $this->swap($out['id'], $plain['id'])->statusCode(), 'ohne Spezifikation passt nicht zu Maskenbrille');
+        self::assertSame(409, $this->swap($out['id'], $plain['id'])->statusCode(), 'ohne Merkmal passt nicht zu Maskenbrille (Regel „Muss gleich sein“)');
         self::assertSame(409, $this->swap($plain['id'], $standard['id'])->statusCode(), 'ohne nur gegen ohne');
 
         $done = $this->swap($out['id'], $glasses['id']);
@@ -289,7 +289,7 @@ final class DeviceAssignmentTest extends DeviceApiTestCase
         self::assertSame($this->hlf, self::json($response)['in']['location']['id'], 'Wirklichkeit gewinnt');
         $row = $this->pdo()->query('SELECT kind, detail FROM fe_device_notices')->fetch();
         self::assertSame('swap_replacement_moved', $row['kind']);
-        self::assertStringContainsString('Spezifikation muss gleich sein', (string) $row['detail']);
+        self::assertStringContainsString('müssen beide gleich sein', (string) $row['detail']);
     }
 
     public function testSwapHandsTheAssignmentToTheReplacement(): void

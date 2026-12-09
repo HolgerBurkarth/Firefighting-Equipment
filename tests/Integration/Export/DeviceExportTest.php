@@ -37,7 +37,7 @@ final class DeviceExportTest extends ExportApiTestCase
         self::assertSame('nosniff', $response->headers()['X-Content-Type-Options']);
         self::assertSame('3', $response->headers()['X-Api-Version']);
         self::assertSame(
-            "\xEF\xBB\xBFNummer;Scan-Code;Ausrüstungstyp;Spezifikation;Standort;Status;Nächste Wartung;Seriennummer;Hersteller;Modell;Beschaffungsdatum;Notiz\r\n",
+            "\xEF\xBB\xBFNummer;Scan-Code;Ausrüstungstyp;Merkmale;Standort;Status;Nächste Wartung;Seriennummer;Hersteller;Modell;Beschaffungsdatum;Notiz\r\n",
             $body,
         );
     }
@@ -68,7 +68,7 @@ final class DeviceExportTest extends ExportApiTestCase
         [, $body] = $this->download('devices/export');
 
         self::assertSame(
-            "\xEF\xBB\xBFNummer;Scan-Code;Ausrüstungstyp;Spezifikation;Standort;Status;Nächste Wartung;Seriennummer;Hersteller;Modell;Beschaffungsdatum;Notiz\r\n"
+            "\xEF\xBB\xBFNummer;Scan-Code;Ausrüstungstyp;Merkmale;Standort;Status;Nächste Wartung;Seriennummer;Hersteller;Modell;Beschaffungsdatum;Notiz\r\n"
             . "MA-01;0104006381333931\x1D10AB 7;Atemschutzmaske;;HLF 20 / G1;in Wartung;01.03.2027;\"S;1\";Dräger;\"FPS \"\"7000\"\"\";01.05.2024;\"Ventil prüfen\nGröße M\"\r\n"
             . "Wärmebild 1;;Atemschutzmaske;;Lager;einsatzbereit;;;;;;\r\n",
             $body,

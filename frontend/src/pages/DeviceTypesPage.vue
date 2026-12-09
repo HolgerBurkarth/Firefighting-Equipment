@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import type { ApiError } from '../api/client';
-import type { DeviceType } from '../api/deviceTypes';
+import { SWAP_RULE_LABELS, SWAP_RULES, type DeviceType } from '../api/deviceTypes';
 import { allows } from '../api/permissions';
 import { currentPermissions } from '../auth/session';
+import AppSelect, { type SelectOption } from '../components/AppSelect.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import ErrorNotice from '../components/ErrorNotice.vue';
 import FormDialog from '../components/FormDialog.vue';
@@ -101,6 +102,17 @@ const confirmOpen = ref(false);
 const initialName = computed(() => editing.value?.name ?? '');
 const pendingSpecs = computed(() => specOperations(editing.value?.specs ?? [], specs.value));
 const specErrors = computed(() => specProblems(specs.value));
+
+/** Tauschregeln zur Auswahl je Merkmal (docs/PLAN-MERKMALE.md). */
+const SWAP_RULE_OPTIONS: readonly SelectOption[] = SWAP_RULES.map((rule) => ({
+    value: rule,
+    label: SWAP_RULE_LABELS[rule],
+}));
+
+function ruleLabel(spec: SpecDraft, index: number): string {
+    const label = spec.name.trim() === '' ? `Merkmal ${String(index + 1)}` : spec.name.trim();
+    return `Beim Tausch – ${label}`;
+}
 
 function addSpecRow(): void {
     specs.value.push(newSpecDraft());
@@ -230,8 +242,7 @@ async function submit(): Promise<void> {
     if (saved === null) {
         return;
     }
-    const specText =
-        specChanges.length > 0 ? ` Spezifikationen von „${saved.name}“ gespeichert.` : '';
+    const specText = specChanges.length > 0 ? ` Merkmale von „${saved.name}“ gespeichert.` : '';
     const flag =
         (singleUseChanged
             ? ` „${saved.name}“ ist ${singleUse.value ? 'jetzt ein Einmalgerät' : 'kein Einmalgerät mehr'}.`
@@ -446,7 +457,7 @@ onMounted(() => {
                             class="spec-list"
                             :data-testid="`specs-${String(type.id)}`"
                         >
-                            Spezifikationen: {{ specListText(type) }}
+                            Merkmale: {{ specListText(type) }}
                         </p>
                     </td>
                     <td class="col-count">{{ deviceCountText(type.deviceCount) }}</td>
@@ -526,15 +537,15 @@ onMounted(() => {
             benutzt gemeldet.
         </p>
         <fieldset class="spec-fields" data-testid="spec-fields">
-            <legend class="field-label">Spezifikationen (optional)</legend>
+            <legend class="field-label">Merkmale (optional)</legend>
             <p class="extra-text">
-                Zum Unterscheiden innerhalb des Typs, z. B. Standard, Maskenbrille, Gelbe Maske.
-                „Nur mit Freigabe“: Personen ordnen sich diese nur zu, wenn ihre Freigabe es
-                erlaubt.
+                Zum Unterscheiden innerhalb des Typs, z. B. gelb, Maskenbrille; eine Ausrüstung kann
+                mehrere haben. „Nur mit Freigabe“: Personen ordnen sich diese nur zu, wenn ihre
+                Freigabe es erlaubt. Die Tauschregel sagt, welcher Ersatz beim Tausch passt.
             </p>
             <div v-for="(spec, index) in specs" :key="spec.key" class="spec-row">
                 <label class="field spec-name">
-                    <span class="visually-hidden">Name der Spezifikation {{ index + 1 }}</span>
+                    <span class="visually-hidden">Name des Merkmals {{ index + 1 }}</span>
                     <input
                         v-model="spec.name"
                         class="input"
@@ -559,9 +570,16 @@ onMounted(() => {
                     <input v-model="spec.active" type="checkbox" />
                     Aktiv
                 </label>
+                <div class="spec-rule" :data-testid="`spec-rule-${String(index)}`">
+                    <AppSelect
+                        v-model="spec.swapRule"
+                        :label="ruleLabel(spec, index)"
+                        :options="SWAP_RULE_OPTIONS"
+                    />
+                </div>
             </div>
             <button class="btn" type="button" data-testid="spec-add" @click="addSpecRow">
-                Spezifikation hinzufügen
+                Merkmal hinzufügen
             </button>
         </fieldset>
         <template v-if="editing !== null" #extra>
@@ -616,6 +634,9 @@ onMounted(() => {
 .spec-name {
     flex: 1 1 200px;
     margin: 0;
+}
+.spec-rule {
+    flex: 1 1 100%;
 }
 .hint {
     margin: 0;

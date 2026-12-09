@@ -394,7 +394,8 @@ async function runSwap(): Promise<void> {
         </div>
         <p class="hint">
             Erfassen Sie die Ausrüstung vom Fahrzeug und ihren Ersatz aus dem Lager – in beliebiger
-            Reihenfolge. Die App bildet Paare aus gleichem Typ und gleicher Spezifikation.
+            Reihenfolge. Die App bildet Paare aus gleichem Typ, deren Merkmale nach den Tauschregeln
+            passen.
         </p>
 
         <div

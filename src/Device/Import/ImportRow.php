@@ -8,6 +8,7 @@ use FirefightingEquipment\Csv\CsvFormat;
 use FirefightingEquipment\Device\DeviceDate;
 use FirefightingEquipment\Device\DeviceException;
 use FirefightingEquipment\Device\DeviceIdentifier;
+use FirefightingEquipment\Device\DeviceFeature;
 use FirefightingEquipment\Device\DeviceSpecName;
 use FirefightingEquipment\Device\DeviceStatus;
 use FirefightingEquipment\Device\DeviceText;
@@ -165,11 +166,28 @@ final readonly class ImportRow
     {
         return match ($column) {
             ImportColumn::ScanCode => ScanCode::fromString($value),
-            ImportColumn::Spec => trim($value) === '' ? null : DeviceSpecName::fromString($value)->value,
+            ImportColumn::Spec => self::featureNames($value),
             ImportColumn::NextInspectionDue => trim($value) === '' ? null : ImportDate::parse(trim($value), 'Das Datum der nächsten Wartung'),
             ImportColumn::ProcuredOn => trim($value) === '' ? null : ImportDate::parse(trim($value), 'Das Beschaffungsdatum'),
             default => DeviceText::field($value, $column->deviceField() ?? throw new \LogicException('Kein Textfeld.')),
         };
+    }
+
+    /**
+     * Spalte „Merkmale“: Namen durch Komma getrennt, je nach den Regeln von DeviceSpecName; leer = keine.
+     *
+     * @throws DeviceException
+     */
+    private static function featureNames(string $value): ?string
+    {
+        $names = [];
+        foreach (explode(',', $value) as $name) {
+            if (trim($name) !== '') {
+                $names[] = DeviceSpecName::fromString($name)->value;
+            }
+        }
+
+        return $names === [] ? null : implode(DeviceFeature::SEPARATOR, $names);
     }
 
     private static function name(?string $value): ?string

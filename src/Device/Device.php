@@ -39,7 +39,7 @@ final readonly class Device
         public ?int $stateVersion = null,
         /** Der Gerätetyp ist ein Einmalgerät (Phase 2, P2.3) */
         public bool $deviceTypeSingleUse = false,
-        /** Spezifikation des Typs (Maskenverwaltung); null = keine */
+        /** Merkmal mit der kleinsten ID (fe_devices.spec_id, für alte Apps); null = keine */
         public ?int $specId = null,
         public ?string $specName = null,
         /** Konto, dem die Ausrüstung zugeordnet ist (Maskenverwaltung, M3); null = niemandem */
@@ -50,6 +50,8 @@ final readonly class Device
         public bool $deviceTypePersonal = false,
         /** steht bei einem Leihnehmer (Standort mit der Aufgabe „Ausgeliehen an“ oder dessen Fach): „verliehen“ (04.12.2026) */
         public bool $onLoan = false,
+        /** @var list<DeviceFeature> Merkmale nach Name (docs/PLAN-MERKMALE.md) */
+        public array $features = [],
     ) {
     }
 
@@ -61,6 +63,19 @@ final readonly class Device
         return $this->parentLocationName === null
             ? $this->locationName
             : $this->parentLocationName . ' / ' . $this->locationName;
+    }
+
+    /**
+     * IDs der Merkmale, aufsteigend.
+     *
+     * @return list<int>
+     */
+    public function featureIds(): array
+    {
+        $ids = array_map(static fn (DeviceFeature $f): int => $f->id, $this->features);
+        sort($ids);
+
+        return $ids;
     }
 
     public function isRetired(): bool
@@ -77,7 +92,7 @@ final readonly class Device
             DeviceField::Identifier => $this->identifier->value,
             DeviceField::ScanCode => $this->scanCode?->value,
             DeviceField::DeviceType => $this->deviceTypeName,
-            DeviceField::Spec => $this->specName,
+            DeviceField::Spec => DeviceFeature::text($this->features) ?? $this->specName,
             DeviceField::SerialNumber => $this->serialNumber,
             DeviceField::Manufacturer => $this->manufacturer,
             DeviceField::Model => $this->model,

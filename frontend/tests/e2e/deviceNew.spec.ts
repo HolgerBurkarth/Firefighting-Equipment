@@ -159,21 +159,24 @@ test.describe('Neue Ausrüstung', () => {
         await expect(page.getByRole('option')).toHaveText(['HLF 20', 'HLF 20 / G1', 'LF 10']);
     });
 
-    test('Spezifikation: nur beim Typ mit Spezifikationen, nur aktive, Typwechsel leert sie', async ({
+    test('Merkmale: nur beim Typ mit Merkmalen, nur aktive, mehrere, Typwechsel leert sie', async ({
         page,
         apiRequests,
     }) => {
         await open(page);
-        await expect(page.getByRole('combobox', { name: 'Spezifikation' })).toHaveCount(0);
+        const checks = page.getByTestId('feature-checks');
+        await expect(checks).toHaveCount(0);
         await choose(page, 'Ausrüstungstyp', 'Atemschutzmaske');
-        await page.getByRole('combobox', { name: 'Spezifikation' }).click();
-        await expect(page.getByRole('option')).toHaveText([/^keine/, 'Maskenbrille', 'Standard']);
-        await page.getByRole('option', { name: 'Maskenbrille', exact: true }).click();
+        await expect(checks.getByRole('checkbox')).toHaveCount(2);
+        await expect(checks).toContainText('Maskenbrille');
+        await expect(checks).not.toContainText('Alt');
+        await checks.getByRole('checkbox', { name: 'Maskenbrille' }).check();
         await choose(page, 'Ausrüstungstyp', 'Atemschutzgerät');
-        await expect(page.getByRole('combobox', { name: 'Spezifikation' })).toHaveCount(0);
+        await expect(checks).toHaveCount(0);
         await choose(page, 'Ausrüstungstyp', 'Atemschutzmaske');
-        await expect(page.getByRole('combobox', { name: 'Spezifikation' })).toHaveText(/keine/);
-        await choose(page, 'Spezifikation', 'Maskenbrille');
+        await expect(checks.getByRole('checkbox', { name: 'Maskenbrille' })).not.toBeChecked();
+        await checks.getByRole('checkbox', { name: 'Standard' }).check();
+        await checks.getByRole('checkbox', { name: 'Maskenbrille' }).check();
         await page.getByLabel(/^Nummer/).fill('M30');
         await choose(page, 'Standort', 'LF 10');
         await page.getByRole('button', { name: 'Speichern und nächstes' }).click();
@@ -182,7 +185,7 @@ test.describe('Neue Ausrüstung', () => {
             {
                 identifier: 'M30',
                 device_type_id: 1,
-                spec_id: 6,
+                spec_ids: [5, 6],
                 location_id: 20,
                 status: 'ready',
             },

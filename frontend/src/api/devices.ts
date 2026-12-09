@@ -1,4 +1,33 @@
 import { apiDownload, apiRequest, isRecord, type ApiResult, type DownloadedFile } from './client';
+import { isSwapRule, type SwapRule } from './deviceTypes';
+
+/** Merkmal an einer Ausrüstung (DeviceJson `features`, docs/PLAN-MERKMALE.md). */
+export interface DeviceFeature {
+    readonly id: number;
+    readonly name: string;
+    readonly swapRule: SwapRule;
+}
+
+function parseFeatures(json: unknown): readonly DeviceFeature[] | null {
+    if (json === undefined) {
+        return [];
+    }
+    if (!Array.isArray(json)) {
+        return null;
+    }
+    const features: DeviceFeature[] = [];
+    for (const entry of json) {
+        if (!isRecord(entry) || !isId(entry['id']) || typeof entry['name'] !== 'string') {
+            return null;
+        }
+        features.push({
+            id: entry['id'],
+            name: entry['name'],
+            swapRule: isSwapRule(entry['swap_rule']) ? entry['swap_rule'] : 'match',
+        });
+    }
+    return features;
+}
 
 /** Status wie DeviceStatus in PHP. */
 export type DeviceStatus = 'ready' | 'maintenance' | 'defective' | 'used' | 'retired';
@@ -20,8 +49,10 @@ export interface DeviceSummary {
         readonly singleUse?: true;
         readonly personal?: true;
     };
-    /** Spezifikation (Maskenverwaltung); fehlt = keine. */
+    /** Erstes Merkmal (kleinste ID, für alte Apps; früher „Spezifikation“); fehlt = keine. */
     readonly spec?: { readonly id: number; readonly name: string };
+    /** Alle Merkmale nach Name (seit 09.12.2026); fehlt = keine bzw. nur `spec` (`featuresOf`). */
+    readonly features?: readonly DeviceFeature[];
     /** Zugeordnet an (Maskenverwaltung, M3); fehlt = niemandem. */
     readonly assignedTo?: { readonly id: number; readonly name: string };
     /** `path` wie im Backend: „HLF 20 / G1“ bzw. der Name bei Ebene 1. */
@@ -96,7 +127,9 @@ export function parseDeviceSummary(json: unknown): DeviceSummary | null {
     const due = nullableString(json['next_inspection_due']);
     const spec: unknown = json['spec'] ?? null;
     const assigned: unknown = json['assigned_to'] ?? null;
+    const features = parseFeatures(json['features']);
     if (
+        features === null ||
         (spec !== null &&
             (!isRecord(spec) || !isId(spec['id']) || typeof spec['name'] !== 'string')) ||
         (assigned !== null &&
@@ -133,6 +166,7 @@ export function parseDeviceSummary(json: unknown): DeviceSummary | null {
             typeof spec['name'] === 'string' && {
                 spec: { id: spec['id'], name: spec['name'] },
             }),
+        ...(features.length > 0 && { features }),
         ...(isRecord(assigned) &&
             isId(assigned['id']) &&
             typeof assigned['name'] === 'string' && {
@@ -570,8 +604,8 @@ export interface DeviceFieldChanges {
     readonly identifier?: string;
     readonly scanCode?: string | null;
     readonly deviceTypeId?: number;
-    /** Spezifikation des (neuen) Typs; null = keine. Ein Typwechsel ohne Angabe leert sie. */
-    readonly specId?: number | null;
+    /** Merkmale des (neuen) Typs; leer = keine. Ein Typwechsel ohne Angabe leert sie. */
+    readonly specIds?: readonly number[];
     readonly serialNumber?: string | null;
     readonly manufacturer?: string | null;
     readonly model?: string | null;
@@ -587,7 +621,7 @@ const FIELD_NAMES: Readonly<Record<keyof DeviceFieldChanges, string>> = {
     identifier: 'identifier',
     scanCode: 'scan_code',
     deviceTypeId: 'device_type_id',
-    specId: 'spec_id',
+    specIds: 'spec_ids',
     serialNumber: 'serial_number',
     manufacturer: 'manufacturer',
     model: 'model',
@@ -643,7 +677,7 @@ export interface NewDeviceRequest {
     readonly locationId: number;
     readonly status: BookableStatus;
     readonly scanCode?: string;
-    readonly specId?: number;
+    readonly specIds?: readonly number[];
     readonly serialNumber?: string;
     readonly manufacturer?: string;
     readonly model?: string;
@@ -667,7 +701,7 @@ export function postDevice(
                 identifier: request.identifier,
                 deviceTypeId: request.deviceTypeId,
                 ...(request.scanCode !== undefined && { scanCode: request.scanCode }),
-                ...(request.specId !== undefined && { specId: request.specId }),
+                ...(request.specIds !== undefined && { specIds: request.specIds }),
                 ...(request.serialNumber !== undefined && { serialNumber: request.serialNumber }),
                 ...(request.manufacturer !== undefined && { manufacturer: request.manufacturer }),
                 ...(request.model !== undefined && { model: request.model }),

@@ -17,9 +17,11 @@ import {
     type DeviceEditForm,
     type EditField,
 } from '../data/deviceForm';
+import { featuresOf } from '../data/features';
 import { compareNames } from '../data/masterData';
 import { useUnsavedInput } from '../runtime/unsavedInput';
 import AppSelect, { type SelectOption } from './AppSelect.vue';
+import FeatureChecks, { type FeatureOption } from './FeatureChecks.vue';
 import FormDialog from './FormDialog.vue';
 
 /**
@@ -106,49 +108,34 @@ const typeValue = computed({
     get: () => String(form.value.deviceTypeId),
     set: (value: string) => {
         if (Number(value) !== form.value.deviceTypeId) {
-            form.value.specId = null;
+            form.value.specIds = [];
             form.value.assignedToId = null;
         }
         form.value.deviceTypeId = Number(value);
     },
 });
 
-/** Wert der Auswahl „keine“ (Reka UI erlaubt keinen leeren Wert). */
-const NO_SPEC = 'none';
-
-/** Spezifikationen des gewählten Typs: aktive und die bisherige (auch deaktiviert: sie darf bleiben). */
-const specOptions = computed((): SelectOption[] => {
+/** Merkmale des gewählten Typs: aktive und die bisherigen (auch deaktivierte: sie dürfen bleiben). */
+const specOptions = computed((): FeatureOption[] => {
     const type = (deviceTypeStore.state.types ?? []).find(
         (entry) => entry.id === form.value.deviceTypeId,
     );
-    const current = base.value.spec;
-    const specs = (type?.specs ?? []).filter((spec) => spec.active || spec.id === current?.id);
-    if (
-        current !== undefined &&
-        form.value.deviceTypeId === base.value.deviceType.id &&
-        !specs.some((spec) => spec.id === current.id)
-    ) {
-        specs.push({ id: current.id, name: current.name, requiresRelease: false, active: true });
+    const sameType = form.value.deviceTypeId === base.value.deviceType.id;
+    const current = sameType ? featuresOf(base.value) : [];
+    const options = (type?.specs ?? [])
+        .filter((spec) => spec.active || current.some((feature) => feature.id === spec.id))
+        .map((spec) => ({ id: spec.id, name: spec.name, active: spec.active }));
+    for (const feature of current) {
+        if (!options.some((option) => option.id === feature.id)) {
+            options.push({ id: feature.id, name: feature.name, active: true });
+        }
     }
-    if (specs.length === 0) {
-        return [];
-    }
-    return [
-        { value: NO_SPEC, label: 'keine' },
-        ...specs
-            .sort((a, b) => compareNames(a.name, b.name))
-            .map((spec) => ({
-                value: String(spec.id),
-                label: spec.active ? spec.name : `${spec.name} (deaktiviert)`,
-            })),
-    ];
-});
-
-const specValue = computed({
-    get: () => (form.value.specId === null ? NO_SPEC : String(form.value.specId)),
-    set: (value: string) => {
-        form.value.specId = value === NO_SPEC ? null : Number(value);
-    },
+    return options
+        .sort((x, y) => compareNames(x.name, y.name))
+        .map((option) => ({
+            id: option.id,
+            label: option.active ? option.name : `${option.name} (deaktiviert)`,
+        }));
 });
 
 /** „Zugeordnet an“ nur mit Ansehen der Benutzer (Liste der Konten) und bei persönlichen Typen. */
@@ -275,10 +262,9 @@ async function submit(): Promise<void> {
             </p>
         </label>
         <AppSelect v-model="typeValue" label="Ausrüstungstyp" :options="typeOptions" />
-        <AppSelect
+        <FeatureChecks
             v-if="specOptions.length > 0"
-            v-model="specValue"
-            label="Spezifikation"
+            v-model="form.specIds"
             :options="specOptions"
         />
         <template v-if="showsAssignment">

@@ -1103,7 +1103,7 @@ onMounted(() => {
         <fieldset v-if="showsReleases" class="roles" data-testid="releases">
             <legend class="field-label">Freigaben</legend>
             <p class="field-hint">
-                Ausrüstung mit diesen Spezifikationen darf sich die Person selbst zuordnen („Mir
+                Ausrüstung mit diesen Merkmalen darf sich die Person selbst zuordnen („Mir
                 zuordnen“), z. B. nach einer Unterweisung.
             </p>
             <label v-for="option in releaseChoices" :key="option.id" class="check">

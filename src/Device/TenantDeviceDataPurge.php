@@ -75,6 +75,7 @@ final readonly class TenantDeviceDataPurge
             $notices = $this->delete('DELETE FROM fe_device_notices WHERE tenant_id = ?', $tenant);
             $bookings = $this->delete('DELETE FROM fe_device_bookings WHERE tenant_id = ?', $tenant);
             $events = $this->delete('DELETE FROM fe_device_events WHERE tenant_id = ?', $tenant);
+            $this->delete('DELETE FROM fe_device_features WHERE tenant_id = ?', $tenant);
             $devices = $this->delete('DELETE FROM fe_devices WHERE tenant_id = ?', $tenant);
             $locations = $this->delete('DELETE FROM fe_locations WHERE tenant_id = ? AND level = 2', $tenant)
                 + $this->delete('DELETE FROM fe_locations WHERE tenant_id = ? AND level = 1', $tenant);

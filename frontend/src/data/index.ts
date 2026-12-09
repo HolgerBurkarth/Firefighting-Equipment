@@ -266,7 +266,12 @@ export async function saveDeviceSpecs(
     for (const operation of operations) {
         last =
             operation.kind === 'create'
-                ? await createDeviceSpec(typeId, operation.name, operation.requiresRelease)
+                ? await createDeviceSpec(
+                      typeId,
+                      operation.name,
+                      operation.requiresRelease,
+                      operation.swapRule,
+                  )
                 : await updateDeviceSpec(typeId, operation.id, operation.change);
         if (!last.ok) {
             break;

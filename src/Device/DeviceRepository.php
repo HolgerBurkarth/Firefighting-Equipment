@@ -66,7 +66,10 @@ final readonly class DeviceRepository
         . ' d.procured_on, d.next_inspection_due, d.note, d.version, d.created_at, d.updated_at,'
         . ' d.state_changed_at, d.state_version, d.spec_id, s.name AS spec_name, d.assigned_to,'
         . " IF(au.status = 'deleted', CONCAT('Gelöschter Benutzer #', au.id), COALESCE(NULLIF(au.display_name, ''), au.name)) AS assigned_name,"
-        . " (l.task <=> 'borrower' OR p.task <=> 'borrower') AS on_loan";
+        . " (l.task <=> 'borrower' OR p.task <=> 'borrower') AS on_loan, " . DeviceFeatureStore::SELECT_SQL;
+
+    /** Bedingung „hat das Merkmal ?“ */
+    private const string HAS_FEATURE = 'EXISTS (SELECT 1 FROM fe_device_features hf WHERE hf.device_id = d.id AND hf.tenant_id = d.tenant_id AND hf.spec_id = ?)';
 
     private const string FROM = ' FROM fe_devices d'
         . ' JOIN fe_device_types t ON t.id = d.device_type_id AND t.tenant_id = d.tenant_id'
@@ -308,9 +311,8 @@ final readonly class DeviceRepository
         return $this->transaction(function () use ($tenant, $userId, $device, $comment): int {
             $this->lockActiveLocation($tenant, $device->locationId);
             $this->lockActiveDeviceType($tenant, $device->deviceTypeId);
-            if ($device->specId !== null) {
-                $this->lockSpec($tenant, $device->deviceTypeId, $device->specId, null);
-            }
+            $features = new DeviceFeatureStore($this->pdo);
+            $features->lock($tenant, $device->deviceTypeId, $device->specIds, []);
 
             try {
                 $this->pdo->prepare(
@@ -323,7 +325,7 @@ final readonly class DeviceRepository
                     $device->identifier->value,
                     $device->scanCode?->value,
                     $device->deviceTypeId,
-                    $device->specId,
+                    DeviceFeatureStore::primary($device->specIds),
                     $device->locationId,
                     $device->status->value,
                     $device->serialNumber,
@@ -341,6 +343,7 @@ final readonly class DeviceRepository
                 };
             }
             $id = (int) $this->pdo->lastInsertId();
+            $features->insert($tenant, [$id => [$device->deviceTypeId, $device->specIds]]);
 
             new DeviceEventWriter($this->pdo, recorder: $this->recorder, channel: $this->channel)->created($tenant, $id, $userId, $device->locationId, $device->status, $comment);
 
@@ -371,7 +374,9 @@ final readonly class DeviceRepository
             /** @var array<string, array{?string, ?string, int|string|null}> $changed Feld => [alt, neu, Spaltenwert] */
             $changed = [];
             $typeId = $changes->has(DeviceField::DeviceType) ? (int) $changes->deviceTypeId() : $current->deviceTypeId;
-            // Spezifikation mit gleichem Namen an einem anderen Typ: nur die Spalte, kein Eintrag (alt = neu).
+            // Merkmale: gewünschte IDs (null = unverändert); gleiche Namen an einem anderen Typ: nur speichern,
+            // kein Eintrag (alt = neu).
+            $specIds = $changes->has(DeviceField::Spec) ? $changes->specIds() : null;
             $silentSpec = false;
             foreach (DeviceField::cases() as $field) {
                 if (!$changes->has($field)) {
@@ -381,7 +386,7 @@ final readonly class DeviceRepository
                     DeviceField::Identifier => [$changes->identifier()?->value, $changes->identifier()?->value],
                     DeviceField::ScanCode => [$changes->scanCode()?->value, $changes->scanCode()?->value],
                     DeviceField::DeviceType => $this->newDeviceType($tenant, $current, (int) $changes->deviceTypeId()),
-                    DeviceField::Spec => $this->newSpec($tenant, $current, $typeId, $changes->specId()),
+                    DeviceField::Spec => $this->newFeatures($tenant, $current, $typeId, $changes->specIds()),
                     DeviceField::AssignedTo => $this->newAssignee($tenant, $current, $typeId, $changes->assignedTo()),
                     DeviceField::ProcuredOn => [$changes->procuredOn()?->value, $changes->procuredOn()?->value],
                     default => [$changes->text($field), $changes->text($field)],
@@ -389,13 +394,16 @@ final readonly class DeviceRepository
                 $old = $current->fieldText($field);
                 if ($old !== $new) {
                     $changed[$field->value] = [$old, $new, $column];
-                } elseif ($field === DeviceField::Spec && $column !== $current->specId) {
+                } elseif ($field === DeviceField::Spec && ($specIds !== $current->featureIds() || $column !== $current->specId)) {
                     $silentSpec = true;
                 }
             }
-            // Anderer Typ ohne Angabe der Spezifikation: die bisherige passt nicht mehr und wird entfernt.
-            if ($typeId !== $current->deviceTypeId && !$changes->has(DeviceField::Spec) && $current->specId !== null) {
-                $changed[DeviceField::Spec->value] = [$current->specName, null, null];
+            // Anderer Typ ohne Angabe der Merkmale: die bisherigen passen nicht mehr und werden entfernt.
+            if ($typeId !== $current->deviceTypeId && !$changes->has(DeviceField::Spec)) {
+                $specIds = [];
+                if ($current->features !== [] || $current->specId !== null) {
+                    $changed[DeviceField::Spec->value] = [$current->fieldText(DeviceField::Spec), null, null];
+                }
             }
             // Anderer Typ: eine Zuordnung endet (je Konto und Typ höchstens eine; Maskenverwaltung, M3).
             if ($typeId !== $current->deviceTypeId && !$changes->has(DeviceField::AssignedTo) && $current->assignedToId !== null) {
@@ -417,7 +425,7 @@ final readonly class DeviceRepository
             $set = array_map(static fn (string $f): string => self::COLUMNS[$f] . ' = ?', array_keys($changed));
             if ($silentSpec) {
                 $set[] = 'spec_id = ?';
-                $columns[] = $changes->specId();
+                $columns[] = DeviceFeatureStore::primary($specIds ?? []);
             }
             try {
                 $this->pdo->prepare('UPDATE fe_devices SET ' . implode(', ', $set) . ', version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
@@ -430,6 +438,9 @@ final readonly class DeviceRepository
                     DeviceField::ScanCode => $scanCode === null ? $e : DuplicateDeviceScanCodeException::forScanCode($scanCode),
                     default => $e,
                 };
+            }
+            if ($specIds !== null && ($silentSpec || isset($changed[DeviceField::Spec->value]))) {
+                new DeviceFeatureStore($this->pdo)->replace($tenant, $id, $typeId, $specIds);
             }
 
             $events = new DeviceEventWriter($this->pdo, recorder: $this->recorder, channel: $this->channel);
@@ -716,8 +727,8 @@ final readonly class DeviceRepository
                 }
             }
             $replacementProblem = null;
-            // Spezifikation (Sammeltausch, 04.12.2026): eine gelbe Maske nur gegen eine gelbe (genau dieselbe
-            // Spezifikation; ohne nur gegen ohne). Offline wird trotzdem gebucht, mit Hinweis.
+            // Merkmale (Sammeltausch 04.12.2026, Tauschregeln 09.12.2026): jedes Merkmal beider muss seine Regel
+            // erfüllen (z. B. gelb nur gegen gelb). Offline wird trotzdem gebucht, mit Hinweis.
             $specProblem = self::specMismatch($out, $in);
             if ($specProblem !== null) {
                 if (!$offline) {
@@ -825,20 +836,24 @@ final readonly class DeviceRepository
     }
 
     /**
-     * Passt der Ersatz zur Spezifikation der herausgehenden Ausrüstung? null = ja, sonst die Meldung.
+     * Passt der Ersatz nach den Tauschregeln der Merkmale zur herausgehenden Ausrüstung? null = ja, sonst die Meldung.
      */
-    private static function specMismatch(Device $out, Device $in): ?string
+    public static function specMismatch(Device $out, Device $in): ?string
     {
-        if ($out->specId === $in->specId) {
+        $feature = DeviceFeature::swapMismatch($out->features, $in->features);
+        if ($feature === null) {
             return null;
         }
 
         return sprintf(
-            '%s (%s) lässt sich nicht durch %s (%s) ersetzen: Die Spezifikation muss gleich sein.',
+            '%s (%s) lässt sich nicht durch %s (%s) ersetzen: %s',
             $out->identifier->value,
-            $out->specName ?? 'ohne Spezifikation',
+            DeviceFeature::text($out->features) ?? 'ohne Merkmale',
             $in->identifier->value,
-            $in->specName ?? 'ohne Spezifikation',
+            DeviceFeature::text($in->features) ?? 'ohne Merkmale',
+            $feature->swapRule === SwapRule::Keep
+                ? sprintf('Der Ersatz muss auch „%s“ haben.', $feature->name)
+                : sprintf('Beim Merkmal „%s“ müssen beide gleich sein.', $feature->name),
         );
     }
 
@@ -988,8 +1003,8 @@ final readonly class DeviceRepository
             $typeId = $reinstatement->deviceTypeId ?? $current->deviceTypeId;
             if ($typeId !== $current->deviceTypeId) {
                 $changed[DeviceField::DeviceType->value] = [$current->deviceTypeName, $this->lockActiveDeviceType($tenant, $typeId), $typeId];
-                if ($current->specId !== null) {
-                    $changed[DeviceField::Spec->value] = [$current->specName, null, null];
+                if ($current->features !== [] || $current->specId !== null) {
+                    $changed[DeviceField::Spec->value] = [$current->fieldText(DeviceField::Spec), null, null];
                 }
             } else {
                 [$typeName, $active] = $this->lockDeviceType($tenant, $typeId);
@@ -1032,7 +1047,7 @@ final readonly class DeviceRepository
             $params[] = $deviceTypeId;
         }
         if ($specId !== null) {
-            $sql .= ' AND d.spec_id = ?';
+            $sql .= ' AND ' . self::HAS_FEATURE;
             $params[] = $specId;
         }
         $stmt = $this->pdo->prepare($sql . ' ORDER BY d.assigned_to, NATURAL_SORT_KEY(d.identifier), d.id');
@@ -1156,27 +1171,29 @@ final readonly class DeviceRepository
     }
 
     /**
-     * Spezifikation „nur mit Freigabe“: das Konto braucht die Freigabe (fe_user_spec_releases).
+     * Merkmale „nur mit Freigabe“: das Konto braucht die Freigabe für jedes davon (fe_user_spec_releases).
      *
      * @throws DeviceRuleViolationException ohne Freigabe
      */
     private function requireRelease(Tenant $tenant, int $userId, Device $device): void
     {
-        if ($device->specId === null) {
+        $needed = array_values(array_filter($device->features, static fn (DeviceFeature $f): bool => $f->requiresRelease));
+        if ($needed === []) {
             return;
         }
         $stmt = $this->pdo->prepare(
-            'SELECT s.requires_release, r.user_id FROM fe_device_type_specs s'
-            . ' LEFT JOIN fe_user_spec_releases r ON r.spec_id = s.id AND r.tenant_id = s.tenant_id AND r.user_id = ?'
-            . ' WHERE s.id = ? AND s.tenant_id = ?',
+            'SELECT spec_id FROM fe_user_spec_releases WHERE tenant_id = ? AND user_id = ? AND spec_id IN ('
+            . implode(', ', array_fill(0, count($needed), '?')) . ')',
         );
-        $stmt->execute([$userId, $device->specId, $tenant->id]);
-        $row = $stmt->fetch();
-        if (is_array($row) && (int) $row['requires_release'] === 1 && $row['user_id'] === null) {
-            throw DeviceRuleViolationException::because(sprintf(
-                'Für „%s“ fehlt Ihnen die Freigabe. Die Freigabe erteilt der Admin.',
-                (string) $device->specName,
-            ));
+        $stmt->execute([$tenant->id, $userId, ...array_map(static fn (DeviceFeature $f): int => $f->id, $needed)]);
+        $released = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        foreach ($needed as $feature) {
+            if (!in_array($feature->id, $released, true)) {
+                throw DeviceRuleViolationException::because(sprintf(
+                    'Für „%s“ fehlt Ihnen die Freigabe. Die Freigabe erteilt der Admin.',
+                    $feature->name,
+                ));
+            }
         }
     }
 
@@ -1306,6 +1323,10 @@ final readonly class DeviceRepository
         $this->pdo->prepare('UPDATE fe_devices SET location_id = ?, status = ?' . $set . ', state_changed_at = COALESCE(?, UTC_TIMESTAMP()),'
             . ' state_version = version + 1, version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?')
             ->execute([$locationId, $status->value, ...array_column($fields, 2), $occurredAt?->sql(), $current->id, $tenant->id]);
+        // Merkmale werden hier nur entfernt (Typwechsel beim Wiederaufnehmen).
+        if (array_key_exists(DeviceField::Spec->value, $fields)) {
+            new DeviceFeatureStore($this->pdo)->replace($tenant, $current->id, $current->deviceTypeId, []);
+        }
 
         $events = new DeviceEventWriter($this->pdo, recorder: $this->recorder, channel: $this->channel);
         foreach ($fields as $field => [$old, $new]) {
@@ -1391,46 +1412,22 @@ final readonly class DeviceRepository
     }
 
     /**
-     * Neue Spezifikation für updateFields(): null = keine; unverändert (gleicher Typ) ohne Zugriff, sonst geprüft.
+     * Neue Merkmale für updateFields(): unverändert (gleicher Typ, gleiche IDs) ohne Zugriff, sonst geprüft
+     * (deaktivierte nur, wenn die Ausrüstung sie schon hat).
      *
-     * @return array{?string, ?int} [Name für die Historie, Spaltenwert]
+     * @param list<int> $ids aufsteigend
+     *
+     * @return array{?string, ?int} [Namen für die Historie, Spaltenwert spec_id]
      */
-    private function newSpec(Tenant $tenant, Device $current, int $typeId, ?int $specId): array
+    private function newFeatures(Tenant $tenant, Device $current, int $typeId, array $ids): array
     {
-        if ($specId === null) {
-            return [null, null];
+        if ($ids === $current->featureIds() && $typeId === $current->deviceTypeId) {
+            return [$current->fieldText(DeviceField::Spec), DeviceFeatureStore::primary($ids)];
         }
-        if ($specId === $current->specId && $typeId === $current->deviceTypeId) {
-            return [$current->specName, $specId];
-        }
+        $keep = $typeId === $current->deviceTypeId ? $current->featureIds() : [];
+        $features = new DeviceFeatureStore($this->pdo)->lock($tenant, $typeId, $ids, $keep);
 
-        return [$this->lockSpec($tenant, $typeId, $specId, $current->specId), $specId];
-    }
-
-    /**
-     * Liest die Spezifikation mit LOCK IN SHARE MODE: Sie muss zum Typ gehören und aktiv sein (eine deaktivierte
-     * nur, wenn die Ausrüstung sie schon hat, $keep).
-     *
-     * @return string Name der Spezifikation
-     *
-     * @throws InvalidDeviceValueException  unbekannt, fremd oder von einem anderen Typ
-     * @throws DeviceRuleViolationException deaktiviert
-     */
-    private function lockSpec(Tenant $tenant, int $typeId, int $specId, ?int $keep): string
-    {
-        $stmt = $this->pdo->prepare(
-            'SELECT name, active FROM fe_device_type_specs WHERE id = ? AND tenant_id = ? AND device_type_id = ? LOCK IN SHARE MODE',
-        );
-        $stmt->execute([$specId, $tenant->id, $typeId]);
-        $spec = $stmt->fetch();
-        if (!is_array($spec)) {
-            throw new InvalidDeviceValueException('Diese Spezifikation gibt es beim Ausrüstungstyp der Ausrüstung nicht.');
-        }
-        if ((int) $spec['active'] !== 1 && $specId !== $keep) {
-            throw DeviceRuleViolationException::specInactive((string) $spec['name']);
-        }
-
-        return (string) $spec['name'];
+        return [DeviceFeature::text($features), DeviceFeatureStore::primary($ids)];
     }
 
     /**
@@ -1538,7 +1535,9 @@ final readonly class DeviceRepository
         if ($filter->search !== null) {
             // scan_code ist binär; die Suche bleibt wie bei den anderen Feldern ohne Groß- und Kleinschreibung.
             $where .= ' AND (d.identifier LIKE ? OR d.scan_code COLLATE utf8mb4_unicode_ci LIKE ? OR d.serial_number LIKE ?'
-                . ' OR d.manufacturer LIKE ? OR d.model LIKE ? OR s.name LIKE ?)';
+                . ' OR d.manufacturer LIKE ? OR d.model LIKE ? OR EXISTS (SELECT 1 FROM fe_device_features qf'
+                . ' JOIN fe_device_type_specs qs ON qs.id = qf.spec_id AND qs.tenant_id = qf.tenant_id'
+                . ' WHERE qf.device_id = d.id AND qf.tenant_id = d.tenant_id AND qs.name LIKE ?))';
             array_push($params, ...array_fill(0, 6, '%' . addcslashes($filter->search, '\\%_') . '%'));
         }
         if ($filter->scanCode !== null) {
@@ -1546,7 +1545,7 @@ final readonly class DeviceRepository
             $params[] = $filter->scanCode->value;
         }
         if ($filter->specId !== null) {
-            $where .= ' AND d.spec_id = ?';
+            $where .= ' AND ' . self::HAS_FEATURE;
             $params[] = $filter->specId;
         }
 
@@ -1631,6 +1630,7 @@ final readonly class DeviceRepository
             $row['assigned_name'] === null ? null : (string) $row['assigned_name'],
             (int) $row['type_personal'] === 1,
             (int) ($row['on_loan'] ?? 0) === 1,
+            DeviceFeatureStore::parse($row['features'] ?? null),
         );
     }
 

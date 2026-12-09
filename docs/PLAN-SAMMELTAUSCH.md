@@ -1,5 +1,9 @@
 # Plan: Sammeltausch auf „Suchen“ (Wunsch Holger, 04.12.2026)
 
+> **Nachtrag 09.12.2026 (Antwort Phil):** Aus der Spezifikation wurden mehrere Merkmale je Ausrüstung mit Tauschregel
+> je Merkmal („Muss gleich sein“, „Ersatz muss es auch haben“, „Beim Tausch egal“). Paare bildet der Sammeltausch
+> seitdem nach diesen Regeln als größtmögliche Zuordnung; F4 unten gilt in dieser Form. Plan: `docs/PLAN-MERKMALE.md`.
+
 Stand: Entscheidungen Holger 04.12.2026 (siehe unten), umgesetzt 04.12.2026 (Backend, App, Einzeltausch, Anleitungen).
 
 ## Wunsch

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FirefightingEquipment\Device\Import;
 
 use FirefightingEquipment\Device\DeviceEventWriter;
+use FirefightingEquipment\Device\DeviceFeatureStore;
 use FirefightingEquipment\Device\DeviceField;
 use FirefightingEquipment\Device\DeviceStatus;
 use FirefightingEquipment\Device\EventChannel;
@@ -97,6 +98,11 @@ final readonly class DeviceImport
 
         $created = array_values(array_filter($plan->rows, static fn (ImportRowPlan $row): bool => $row->result === ImportResult::New));
         $ids = $this->insertDevices($tenant, $created);
+        $features = new DeviceFeatureStore($this->pdo);
+        $features->insert($tenant, array_filter(array_map(
+            static fn (ImportRowPlan $row): array => [$row->newDevice?->deviceTypeId ?? 0, $row->newDevice->specIds ?? []],
+            array_combine(array_map(static fn (ImportRowPlan $row): int => $ids[$row->key ?? ''], $created), $created),
+        ), static fn (array $entry): bool => $entry[1] !== []));
         foreach ($created as $row) {
             $device = $row->newDevice ?? throw new \LogicException('Neues Gerät fehlt.');
             $events->imported($tenant, $ids[$row->key ?? ''], $userId, $device->locationId, $device->status, $comment);
@@ -111,7 +117,13 @@ final readonly class DeviceImport
 
             $set = [];
             $params = [];
+            $featureIds = null;
             foreach ($row->fieldChanges as $field => [, , $value]) {
+                if ($field === DeviceField::Spec->value) {
+                    // Merkmale: IDs durch Komma (DeviceImportPlanner); spec_id = kleinste
+                    $featureIds = $value === null || $value === '' ? [] : array_map('intval', explode(',', (string) $value));
+                    $value = DeviceFeatureStore::primary($featureIds);
+                }
                 $set[] = self::COLUMNS[$field] . ' = ?';
                 $params[] = $value;
             }
@@ -139,6 +151,9 @@ final readonly class DeviceImport
             }
             $sql = 'UPDATE fe_devices SET ' . implode(', ', $set) . ', version = version + 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?';
             ($statements[$sql] ??= $this->pdo->prepare($sql))->execute([...$params, $device->id, $tenant->id]);
+            if ($featureIds !== null) {
+                $features->replace($tenant, $device->id, (int) ($row->fieldChanges[DeviceField::DeviceType->value][2] ?? $device->deviceTypeId), $featureIds);
+            }
 
             foreach (DeviceField::cases() as $field) {
                 if (isset($row->fieldChanges[$field->value])) {
@@ -193,7 +208,7 @@ final readonly class DeviceImport
                     $device->identifier->value,
                     $device->scanCode?->value,
                     $device->deviceTypeId,
-                    $device->specId,
+                    DeviceFeatureStore::primary($device->specIds),
                     $device->locationId,
                     $device->status->value,
                     $device->serialNumber,

@@ -8,6 +8,33 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-09 – „Mehrere Merkmale je Ausrüstung mit Tauschregel (Backend)“
+
+Antwort Phil (Immendingen, 09.12.2026) auf die Fragen zum Sammeltausch, Plan `docs/PLAN-MERKMALE.md`. Aus der
+Spezifikation (genau ein Wert) werden Merkmale (beliebig viele je Ausrüstung) mit einer Tauschregel je Merkmal. Nur
+Erweiterungen, `ClientApi` unverändert:
+
+- Migrationen 0077 `fe_device_type_specs.swap_rule` (`match` Standard, `keep`, `any`) und 0078 `fe_device_features`
+  (Ausrüstung ↔ Merkmal, Fremdschlüssel nur auf Merkmale des eigenen Typs; übernimmt per `INSERT … SELECT` jeden
+  vorhandenen `spec_id`). `fe_devices.spec_id` bleibt und zeigt auf das Merkmal mit der kleinsten ID.
+- Merkmale am Typ (`device_types[].specs[]`): zusätzlich `swap_rule` und `swap_rule_label` („Muss gleich sein“, „Ersatz
+  muss es auch haben“, „Beim Tausch egal“). `POST device-types/{id}/specs` und `…/specs/{spec}` nehmen `swap_rule`
+  (ungültig 400). Ein Name mit Komma → 400 (Trennzeichen der CSV-Spalte).
+- Jede Geräte-Antwort: zusätzlich `features [{id, name, swap_rule}]` (nach Name); `spec` bleibt (kleinste ID).
+- `POST devices`, `POST devices/{id}/fields`: `spec_ids` (Liste positiver Ganzzahlen, höchstens 20; Feldregel
+  `device.edit` wie `spec_id`); `spec_id` gilt weiter als ein Merkmal (`null` = keine); beide zugleich 400. Verlauf
+  `field_changed` Feld `spec`, Bezeichnung „Merkmale“, Werte = Namen durch „, “.
+- Filter `spec_id` (`GET devices`, Export, `GET assignments`) heißt jetzt „hat dieses Merkmal“; `q` sucht in allen
+  Merkmalen.
+- `POST devices/swap`: Typ gleich und jedes Merkmal einer der beiden erfüllt seine Regel; sonst online 409 (z. B.
+  „MA-02 (gelb) lässt sich nicht durch MA-12 (ohne Merkmale) ersetzen: Der Ersatz muss auch „gelb“ haben.“), offline
+  Hinweis wie bisher.
+- „Mir zuordnen“: Freigabe für jedes Merkmal mit „nur mit Freigabe“.
+- CSV: Spalte „Merkmale“ (Namen durch Komma; Import: Überschrift „Spezifikation“ gilt weiter, doppelte Namen einmal).
+- Claude-Werkzeuge: Ausrüstung mit `features` (Liste der Namen) statt `specification`.
+- Tests: `DeviceFeatureTest` (neu), `DeviceImportSpecTest`, `DeviceAssignmentTest`, `DeviceSpecTest`. CLAUDE.md: „Standorte
+  und Geräte“, Spezifikation bzw. Merkmale.
+
 ## 2026-12-04 – „Tausch: gleiche Spezifikation, Zuordnung geht über (Backend)“
 
 Sammeltausch auf „Suchen“ (Wunsch Holger, Plan `docs/PLAN-SAMMELTAUSCH.md`). Keine neue Route, keine Migration,

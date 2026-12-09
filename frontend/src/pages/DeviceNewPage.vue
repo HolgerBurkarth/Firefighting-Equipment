@@ -17,6 +17,7 @@ import { errorMessage } from '../auth/errorMessages';
 import AppSelect, { type SelectOption } from '../components/AppSelect.vue';
 import CodeScanner from '../components/CodeScanner.vue';
 import ErrorNotice from '../components/ErrorNotice.vue';
+import FeatureChecks, { type FeatureOption } from '../components/FeatureChecks.vue';
 import { adminLocationStore, createDevice, deviceTypeStore } from '../data';
 import { MAX_COMMENT_LENGTH, setBookingNotice } from '../data/booking';
 import {
@@ -111,7 +112,7 @@ function selectModel(field: 'deviceTypeId' | 'locationId') {
         set: (value: string) => {
             const next = value === '' ? null : Number(value);
             if (field === 'deviceTypeId' && next !== form.value.deviceTypeId) {
-                form.value.specId = null;
+                form.value.specIds = [];
             }
             form.value[field] = next;
             touched.add(field);
@@ -123,30 +124,21 @@ function selectModel(field: 'deviceTypeId' | 'locationId') {
 const typeValue = selectModel('deviceTypeId');
 const locationValue = selectModel('locationId');
 
-/** Wert der Auswahl „keine“ (Reka UI erlaubt keinen leeren Wert). */
-const NO_SPEC = 'none';
+/** Aktive Merkmale des gewählten Typs; ohne welche entfällt die Auswahl. */
+const specOptions = computed((): FeatureOption[] =>
+    (
+        (deviceTypeStore.state.types ?? []).find((entry) => entry.id === form.value.deviceTypeId)
+            ?.specs ?? []
+    )
+        .filter((spec) => spec.active)
+        .sort((x, y) => compareNames(x.name, y.name))
+        .map((spec) => ({ id: spec.id, label: spec.name })),
+);
 
-/** Aktive Spezifikationen des gewählten Typs; ohne welche entfällt die Auswahl. */
-const specOptions = computed((): SelectOption[] => {
-    const type = (deviceTypeStore.state.types ?? []).find(
-        (entry) => entry.id === form.value.deviceTypeId,
-    );
-    const specs = (type?.specs ?? []).filter((spec) => spec.active);
-    if (specs.length === 0) {
-        return [];
-    }
-    return [
-        { value: NO_SPEC, label: 'keine' },
-        ...specs
-            .sort((a, b) => compareNames(a.name, b.name))
-            .map((spec) => ({ value: String(spec.id), label: spec.name })),
-    ];
-});
-
-const specValue = computed({
-    get: () => (form.value.specId === null ? NO_SPEC : String(form.value.specId)),
-    set: (value: string) => {
-        form.value.specId = value === NO_SPEC ? null : Number(value);
+const specIds = computed({
+    get: () => form.value.specIds,
+    set: (value: number[]) => {
+        form.value.specIds = value;
         error.value = null;
     },
 });
@@ -401,8 +393,8 @@ onMounted(() => {
                     {{ shownProblem('deviceTypeId') }}
                 </p>
             </div>
-            <div v-if="specOptions.length > 0" class="field" data-field="specId">
-                <AppSelect v-model="specValue" label="Spezifikation" :options="specOptions" />
+            <div v-if="specOptions.length > 0" class="field" data-field="specIds">
+                <FeatureChecks v-model="specIds" :options="specOptions" />
             </div>
             <div class="field" data-field="locationId">
                 <AppSelect

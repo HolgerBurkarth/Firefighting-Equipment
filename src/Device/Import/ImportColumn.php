@@ -34,7 +34,7 @@ enum ImportColumn: string
             self::Identifier => 'Nummer',
             self::ScanCode => 'Scan-Code',
             self::DeviceType => 'Ausrüstungstyp',
-            self::Spec => 'Spezifikation',
+            self::Spec => 'Merkmale',
             self::Location => 'Standort',
             self::Status => 'Status',
             self::NextInspectionDue => 'Nächste Wartung',
@@ -56,6 +56,7 @@ enum ImportColumn: string
             self::Identifier => 'Kennung',
             self::DeviceType => 'Gerätetyp',
             self::NextInspectionDue => 'Nächste Prüfung',
+            self::Spec => 'Spezifikation',
             default => null,
         };
     }

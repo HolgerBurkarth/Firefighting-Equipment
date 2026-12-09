@@ -20,9 +20,9 @@ const MASK: DeviceType = {
     active: true,
     deviceCount: 3,
     specs: [
-        { id: 10, name: 'Standard', requiresRelease: false, active: true },
-        { id: 11, name: 'Maskenbrille', requiresRelease: true, active: true },
-        { id: 12, name: 'Alt', requiresRelease: false, active: false },
+        { id: 10, name: 'Standard', requiresRelease: false, active: true, swapRule: 'match' },
+        { id: 11, name: 'Maskenbrille', requiresRelease: true, active: true, swapRule: 'any' },
+        { id: 12, name: 'Alt', requiresRelease: false, active: false, swapRule: 'match' },
     ],
 };
 
@@ -53,11 +53,13 @@ describe('Spezifikationen eines Ausrüstungstyps (Maskenverwaltung, M1)', () => 
         const added = newSpecDraft();
         added.name = 'Gelbe Maske';
         added.requiresRelease = true;
+        added.swapRule = 'keep';
+        old.swapRule = 'any';
         expect(specOperations(MASK.specs ?? [], [...drafts, added])).toEqual([
             { kind: 'update', id: 10, change: { name: 'Normal' } },
             { kind: 'update', id: 11, change: { requiresRelease: false } },
-            { kind: 'update', id: 12, change: { active: true } },
-            { kind: 'create', name: 'Gelbe Maske', requiresRelease: true },
+            { kind: 'update', id: 12, change: { active: true, swapRule: 'any' } },
+            { kind: 'create', name: 'Gelbe Maske', requiresRelease: true, swapRule: 'keep' },
         ]);
     });
 
@@ -72,15 +74,18 @@ describe('Spezifikationen eines Ausrüstungstyps (Maskenverwaltung, M1)', () => 
         long.name = 'x'.repeat(DEVICE_SPEC_NAME_MAX_LENGTH + 1);
         const twin = newSpecDraft();
         twin.name = 'maskenbrille';
-        const problems = specProblems([...drafts, long, twin]);
+        const comma = newSpecDraft();
+        comma.name = 'gelb, rot';
+        const problems = specProblems([...drafts, long, twin, comma]);
         expect(problems[first.key]).toBe('Bitte einen Namen eingeben.');
         expect(problems[long.key]).toMatch(/^Höchstens 50 Zeichen/);
-        expect(problems[twin.key]).toBe('Diese Spezifikation gibt es schon.');
-        expect(Object.keys(problems)).toHaveLength(3);
+        expect(problems[twin.key]).toBe('Dieses Merkmal gibt es schon.');
+        expect(problems[comma.key]).toMatch(/^Bitte ohne Komma/);
+        expect(Object.keys(problems)).toHaveLength(4);
     });
 
-    it('Liste zeigt aktive, Freigabe gekennzeichnet', () => {
-        expect(specListText(MASK)).toBe('Standard · Maskenbrille (Freigabe)');
+    it('Liste zeigt aktive, Freigabe und Tauschregel gekennzeichnet', () => {
+        expect(specListText(MASK)).toBe('Standard · Maskenbrille (Freigabe, beim Tausch egal)');
         expect(specListText({ id: 2, name: 'Funkgerät', active: true, deviceCount: 0 })).toBe('');
     });
 

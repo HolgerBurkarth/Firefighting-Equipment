@@ -209,6 +209,7 @@ export function deviceTypeJson(
                 name: spec.name,
                 requires_release: spec.requiresRelease ?? false,
                 active: spec.active ?? true,
+                swap_rule: spec.swapRule ?? 'match',
             })),
         }),
         device_count: deviceCount,
@@ -235,6 +236,8 @@ export interface TestSpec {
     readonly name: string;
     readonly requiresRelease?: boolean;
     readonly active?: boolean;
+    /** Tauschregel (Merkmale, 09.12.2026); fehlt = `match`. */
+    readonly swapRule?: 'match' | 'keep' | 'any';
 }
 
 /** IDs, die die Attrappe neuen Spezifikationen gibt (ab 951). */
@@ -315,6 +318,9 @@ export function deviceTypeServer(
                     id: nextSpecId,
                     name: String(sent['name']).trim(),
                     requiresRelease: sent['requires_release'] === true,
+                    ...(typeof sent['swap_rule'] === 'string' && {
+                        swapRule: sent['swap_rule'] as 'match' | 'keep' | 'any',
+                    }),
                 });
             } else {
                 const index = specs.findIndex((spec) => spec.id === Number(match[2]));
@@ -329,6 +335,9 @@ export function deviceTypeServer(
                         requiresRelease: sent['requires_release'],
                     }),
                     ...(typeof sent['active'] === 'boolean' && { active: sent['active'] }),
+                    ...(typeof sent['swap_rule'] === 'string' && {
+                        swapRule: sent['swap_rule'] as 'match' | 'keep' | 'any',
+                    }),
                 };
             }
             specs.sort((a, b) => a.name.localeCompare(b.name, 'de'));

@@ -170,6 +170,38 @@ describe('Paare des Sammeltauschs', () => {
         );
     });
 
+    it('Tauschregeln (Phil 09.12.2026): Brille egal, gelb muss bleiben, größte Zuordnung', () => {
+        const yellow = { id: 9, name: 'gelb', swapRule: 'keep' as const };
+        const glasses = { id: 8, name: 'Maskenbrille', swapRule: 'any' as const };
+        const withFeatures = (
+            entry: DeviceListItem,
+            features: readonly (typeof yellow | typeof glasses)[],
+        ): DeviceListItem => ({ ...entry, features });
+        // B1 (Brille) passt zu beiden Ersatz-Masken, G2 (gelb) nur zu der gelben L4: Die einfache
+        // Reihenfolge gäbe B1 die gelbe; die größte Zuordnung findet beide Paare.
+        const plan = planBulkSwap(
+            [
+                withFeatures(device(1, 'B1', 1), [glasses]),
+                withFeatures(device(2, 'G2', 11), [yellow]),
+                withFeatures(device(4, 'L4', 2), [yellow, glasses]),
+                device(3, 'L3', 2),
+            ],
+            LOCATIONS,
+        );
+        expect(plan.pairs.map((p) => `${p.out.identifier}-${p.in.identifier}`)).toEqual([
+            'B1-L3',
+            'G2-L4',
+        ]);
+        expect(plan.ready).toBe(true);
+        // Gelb heraus, kein gelber Ersatz: kein Paar.
+        const none = planBulkSwap(
+            [withFeatures(device(2, 'G2', 11), [yellow]), device(3, 'L3', 2)],
+            LOCATIONS,
+        );
+        expect(none.pairs).toEqual([]);
+        expect(none.unpaired[0]?.reason).toBe('Es fehlt ein Ersatz: Atemschutzmaske · gelb');
+    });
+
     it('nicht tauschbare sperren nicht, der Zustand fehlt noch', () => {
         const plan = planBulkSwap(
             [device(1, 'M1', 1), device(2, 'L2', 2), device(3, 'X3', 4)],

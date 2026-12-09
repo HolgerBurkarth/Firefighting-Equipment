@@ -1,3 +1,4 @@
+import { featureIdsOf } from './features';
 import type {
     BookableStatus,
     DeviceDetail,
@@ -137,8 +138,8 @@ export function commentPart(text: string): { comment?: string } {
 export interface DeviceEditForm {
     identifier: string;
     deviceTypeId: number;
-    /** Spezifikation; null = keine. */
-    specId: number | null;
+    /** Merkmale (IDs aufsteigend); leer = keine. */
+    specIds: number[];
     /** Zugeordnet an (Konto, Maskenverwaltung M4); null = niemand. */
     assignedToId: number | null;
     serialNumber: string;
@@ -155,7 +156,7 @@ export function editFormFromDevice(device: DeviceDetail): DeviceEditForm {
     return {
         identifier: device.identifier,
         deviceTypeId: device.deviceType.id,
-        specId: device.spec?.id ?? null,
+        specIds: featureIdsOf(device),
         assignedToId: device.assignedTo?.id ?? null,
         serialNumber: device.serialNumber ?? '',
         manufacturer: device.manufacturer ?? '',
@@ -198,9 +199,13 @@ export function editFormChanges(device: DeviceDetail, form: DeviceEditForm): Dev
     if (typeChanged) {
         changes.deviceTypeId = form.deviceTypeId;
     }
-    // Ein Typwechsel ohne Spezifikation leert sie beim Server von selbst.
-    if (form.specId !== (device.spec?.id ?? null) && !(typeChanged && form.specId === null)) {
-        changes.specId = form.specId;
+    // Ein Typwechsel ohne Merkmale leert sie beim Server von selbst.
+    const specIds = [...form.specIds].sort((a, b) => a - b);
+    if (
+        specIds.join(',') !== featureIdsOf(device).join(',') &&
+        !(typeChanged && specIds.length === 0)
+    ) {
+        changes.specIds = specIds;
     }
     // Ebenso die Zuordnung: ein Typwechsel beendet sie beim Server.
     if (
@@ -245,7 +250,7 @@ export function rebaseEditForm(
     const latest = editFormFromDevice(after);
     const rebased = { ...form };
     for (const key of Object.keys(form) as EditField[]) {
-        if (form[key] === old[key]) {
+        if (JSON.stringify(form[key]) === JSON.stringify(old[key])) {
             Object.assign(rebased, { [key]: latest[key] });
         }
     }
@@ -315,8 +320,8 @@ export const REINSTATE_SCAN_CODE_TAKEN =
 export interface NewDeviceForm {
     identifier: string;
     deviceTypeId: number | null;
-    /** Spezifikation des Typs; null = keine. */
-    specId: number | null;
+    /** Merkmale des Typs; leer = keine. */
+    specIds: number[];
     locationId: number | null;
     status: BookableStatus;
     scanCode: string;
@@ -340,7 +345,7 @@ export type NewDeviceField = keyof NewDeviceForm;
 export const NEW_DEVICE_FIELD_LABELS: Readonly<Record<NewDeviceField, string>> = {
     identifier: 'Nummer',
     deviceTypeId: 'Ausrüstungstyp',
-    specId: 'Spezifikation',
+    specIds: 'Merkmale',
     locationId: 'Standort',
     status: 'Status',
     scanCode: 'Scan-Code',
@@ -357,7 +362,7 @@ export function emptyNewDeviceForm(): NewDeviceForm {
     return {
         identifier: '',
         deviceTypeId: null,
-        specId: null,
+        specIds: [],
         locationId: null,
         status: 'ready',
         scanCode: '',
@@ -372,7 +377,9 @@ export function emptyNewDeviceForm(): NewDeviceForm {
 }
 
 export function sameNewDeviceForm(a: NewDeviceForm, b: NewDeviceForm): boolean {
-    return (Object.keys(a) as NewDeviceField[]).every((key) => a[key] === b[key]);
+    return (Object.keys(a) as NewDeviceField[]).every(
+        (key) => JSON.stringify(a[key]) === JSON.stringify(b[key]),
+    );
 }
 
 /** Probleme je Feld (nur Felder mit Problem); der Scan-Code ist freiwillig. */
@@ -418,7 +425,9 @@ export function newDeviceRequest(form: NewDeviceForm): NewDeviceRequest {
         deviceTypeId: form.deviceTypeId,
         locationId: form.locationId,
         status: form.status,
-        ...(form.specId !== null && { specId: form.specId }),
+        ...(form.specIds.length > 0 && {
+            specIds: [...form.specIds].sort((a, b) => a - b),
+        }),
         ...commentPart(form.comment),
     };
     for (const [key, value] of Object.entries(optional)) {
@@ -464,7 +473,7 @@ export function nextNewDeviceForm(saved: NewDeviceForm): NewDeviceForm {
         ...emptyNewDeviceForm(),
         identifier: nextIdentifier(saved.identifier) ?? '',
         deviceTypeId: saved.deviceTypeId,
-        specId: saved.specId,
+        specIds: [...saved.specIds],
         locationId: saved.locationId,
         nextInspectionDue: saved.nextInspectionDue,
     };

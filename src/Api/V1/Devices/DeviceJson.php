@@ -6,6 +6,7 @@ namespace FirefightingEquipment\Api\V1\Devices;
 
 use FirefightingEquipment\Api\V1\Auth\AuthJson;
 use FirefightingEquipment\Device\Device;
+use FirefightingEquipment\Device\DeviceFeature;
 
 /**
  * JSON-Darstellung eines Geräts: summary() kurz (z. B. Prüffristen), listItem() für GET devices,
@@ -29,7 +30,13 @@ final class DeviceJson
                 'single_use' => $device->deviceTypeSingleUse,
                 'personal' => $device->deviceTypePersonal,
             ],
+            // spec: Merkmal mit der kleinsten ID für Apps vor den Merkmalen (docs/PLAN-MERKMALE.md); features: alle.
             'spec' => $device->specId === null ? null : ['id' => $device->specId, 'name' => $device->specName],
+            'features' => array_map(static fn (DeviceFeature $f): array => [
+                'id' => $f->id,
+                'name' => $f->name,
+                'swap_rule' => $f->swapRule->value,
+            ], $device->features),
             'assigned_to' => $device->assignedToId === null ? null : ['id' => $device->assignedToId, 'name' => $device->assignedToName],
             'location' => ['id' => $device->locationId, 'name' => $device->locationName, 'path' => $device->locationPath()],
             'status' => $device->status->value,

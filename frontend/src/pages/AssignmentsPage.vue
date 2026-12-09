@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { featureText } from '../data/features';
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { ApiError } from '../api/client';
@@ -99,7 +100,7 @@ const specOptions = computed((): SelectOption[] => {
         return [];
     }
     return [
-        { value: ALL, label: 'Alle Spezifikationen' },
+        { value: ALL, label: 'Alle Merkmale' },
         ...specs.map((spec) => ({
             value: String(spec.id),
             label: spec.active ? spec.name : `${spec.name} (deaktiviert)`,
@@ -127,9 +128,7 @@ const groups = computed(() => {
         .map((group) => ({
             ...group,
             devices: group.devices.filter((device) => {
-                const text = searchKey(
-                    `${group.name} ${device.identifier} ${device.spec?.name ?? ''}`,
-                );
+                const text = searchKey(`${group.name} ${device.identifier} ${featureText(device)}`);
                 return words.every((word) => text.includes(word));
             }),
         }))
@@ -175,7 +174,7 @@ function back(): Promise<unknown> {
         <AppSelect
             v-if="specOptions.length > 0"
             v-model="specValue"
-            label="Spezifikation"
+            label="Merkmal"
             :options="specOptions"
         />
         <label class="field">
@@ -233,8 +232,8 @@ function back(): Promise<unknown> {
                         <span class="item-main">
                             <strong>{{ device.identifier }}</strong>
                             {{ device.deviceType.name
-                            }}<template v-if="device.spec !== undefined">
-                                · {{ device.spec.name }}</template
+                            }}<template v-if="featureText(device) !== ''">
+                                · {{ featureText(device) }}</template
                             >
                         </span>
                         <span class="item-sub">{{ device.location.path }}</span>
