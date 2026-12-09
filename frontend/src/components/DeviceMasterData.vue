@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import type { DeviceDetail, DeviceListItem } from '../api/devices';
 import { germanDate } from '../data/changeTime';
 import { scanCodeDisplay } from '../data/eventDisplay';
+import { featureText } from '../data/features';
 
 const props = defineProps<{
     device: DeviceListItem;
@@ -18,9 +19,9 @@ const entries = computed<{ label: string; value: string | null; multiline?: bool
         value: props.device.scanCode === null ? null : scanCodeDisplay(props.device.scanCode),
     },
     { label: 'Ausrüstungstyp', value: props.device.deviceType.name },
-    ...(props.device.spec === undefined
+    ...(featureText(props.device) === ''
         ? []
-        : [{ label: 'Spezifikation', value: props.device.spec.name }]),
+        : [{ label: 'Merkmale', value: featureText(props.device) }]),
     ...(props.device.deviceType.personal === true
         ? [{ label: 'Zugeordnet an', value: props.device.assignedTo?.name ?? null }]
         : []),

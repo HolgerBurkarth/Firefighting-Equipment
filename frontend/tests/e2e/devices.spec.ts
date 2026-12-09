@@ -495,7 +495,7 @@ test.describe('Breiten (Runde 14, Punkt 2)', () => {
     }
 });
 
-test.describe('Spezifikation (Maskenverwaltung, M1)', () => {
+test.describe('Merkmale (Maskenverwaltung, M1; mehrere seit 09.12.2026)', () => {
     test.use({
         api: {
             'GET api/v1/auth/me': { status: 200, body: meBody('admin', 'Thomas Keller') },
@@ -514,7 +514,13 @@ test.describe('Spezifikation (Maskenverwaltung, M1)', () => {
                 { id: 3, name: 'Funkgerät', count: 1 },
             ]),
             'GET api/v1/devices': deviceServer([
-                deviceJson(1, { spec: { id: 6, name: 'Maskenbrille' } }),
+                deviceJson(1, {
+                    spec: { id: 5, name: 'Standard' },
+                    features: [
+                        { id: 6, name: 'Maskenbrille', swap_rule: 'match' },
+                        { id: 5, name: 'Standard', swap_rule: 'match' },
+                    ],
+                }),
                 deviceJson(2),
                 deviceJson(4, {
                     identifier: 'HRT 2',
@@ -532,17 +538,17 @@ test.describe('Spezifikation (Maskenverwaltung, M1)', () => {
         await page.setViewportSize({ width: 1280, height: 900 });
         await open(page);
         await expect(page.getByTestId('device-row-1').locator('.cell-type')).toHaveText(
-            'Atemschutzmaske · Maskenbrille',
+            'Atemschutzmaske · Maskenbrille, Standard',
         );
-        await expect(page.getByRole('combobox', { name: 'Spezifikation' })).toHaveCount(0);
+        await expect(page.getByRole('combobox', { name: 'Merkmal' })).toHaveCount(0);
 
         await choose(page, 'Ausrüstungstyp', 'Atemschutzmaske');
-        await choose(page, 'Spezifikation', 'Maskenbrille');
+        await choose(page, 'Merkmal', 'Maskenbrille');
         await expect(page).toHaveURL(/typ=1&spezifikation=6$/);
         expect(lastListQuery(apiRequests).get('spec_id')).toBe('6');
 
         await choose(page, 'Ausrüstungstyp', 'Funkgerät');
         await expect(page).toHaveURL(/\/geraete\?typ=3$/);
-        await expect(page.getByRole('combobox', { name: 'Spezifikation' })).toHaveCount(0);
+        await expect(page.getByRole('combobox', { name: 'Merkmal' })).toHaveCount(0);
     });
 });

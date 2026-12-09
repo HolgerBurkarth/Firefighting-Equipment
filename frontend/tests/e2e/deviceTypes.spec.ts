@@ -215,7 +215,7 @@ test.describe('Ausrüstungstypen (PC)', () => {
         ).toEqual([['api/v1/device-types/2/personal', { personal: true }]]);
     });
 
-    test('Spezifikationen: anlegen, „nur mit Freigabe“, umbenennen, deaktivieren', async ({
+    test('Merkmale: anlegen, „nur mit Freigabe“, Tauschregel, umbenennen, deaktivieren', async ({
         page,
         apiRequests,
     }) => {
@@ -223,36 +223,55 @@ test.describe('Ausrüstungstypen (PC)', () => {
         const form = dialog(page);
         await page.getByRole('button', { name: 'Atemschutzmaske bearbeiten' }).click();
         await form.getByTestId('spec-add').click();
-        await form.getByLabel('Name der Spezifikation 1').fill('Standard');
+        await form.getByLabel('Name des Merkmals 1').fill('Standard');
         await form.getByTestId('spec-add').click();
-        await form.getByLabel('Name der Spezifikation 2').fill('standard');
-        await expect(form.getByText('Diese Spezifikation gibt es schon.')).toBeVisible();
+        await form.getByLabel('Name des Merkmals 2').fill('standard');
+        await expect(form.getByText('Dieses Merkmal gibt es schon.')).toBeVisible();
         await expect(form.getByRole('button', { name: 'Speichern' })).toBeDisabled();
-        await form.getByLabel('Name der Spezifikation 2').fill('Maskenbrille');
+        await form.getByLabel('Name des Merkmals 2').fill('Maske, Brille');
+        await expect(form.getByText(/^Bitte ohne Komma/)).toBeVisible();
+        await form.getByLabel('Name des Merkmals 2').fill('Maskenbrille');
         await form.getByRole('checkbox', { name: 'Nur mit Freigabe' }).nth(1).check();
+        await form.getByRole('combobox', { name: 'Beim Tausch – Maskenbrille' }).click();
+        await expect(page.getByRole('option')).toHaveText([
+            /^Muss gleich sein/,
+            'Ersatz muss es auch haben',
+            'Beim Tausch egal',
+        ]);
+        await page.getByRole('option', { name: 'Beim Tausch egal' }).click();
         await form.getByRole('button', { name: 'Speichern' }).click();
         await expect(page.getByTestId('success-notice')).toHaveText(
-            'Spezifikationen von „Atemschutzmaske“ gespeichert.',
+            'Merkmale von „Atemschutzmaske“ gespeichert.',
         );
         await expect(page.getByTestId('specs-2')).toHaveText(
-            'Spezifikationen: Maskenbrille (Freigabe) · Standard',
+            'Merkmale: Maskenbrille (Freigabe, beim Tausch egal) · Standard',
         );
 
         // Bestehende ändern: umbenennen und deaktivieren (nur geänderte Felder gehen raus).
         await page.getByRole('button', { name: 'Atemschutzmaske bearbeiten' }).click();
-        await form.getByLabel('Name der Spezifikation 2').fill('Normal');
+        await form.getByLabel('Name des Merkmals 2').fill('Normal');
+        await form.getByRole('combobox', { name: 'Beim Tausch – Normal' }).click();
+        await page.getByRole('option', { name: 'Ersatz muss es auch haben' }).click();
         await form.getByRole('checkbox', { name: 'Aktiv' }).first().uncheck();
         await form.getByRole('button', { name: 'Speichern' }).click();
-        await expect(page.getByTestId('specs-2')).toHaveText('Spezifikationen: Normal');
+        await expect(page.getByTestId('specs-2')).toHaveText(
+            'Merkmale: Normal (Ersatz muss es auch haben)',
+        );
         expect(
             apiRequests
                 .filter((request) => request.method === 'POST')
                 .map((request) => [request.path, request.body]),
         ).toEqual([
-            ['api/v1/device-types/2/specs', { name: 'Standard', requires_release: false }],
-            ['api/v1/device-types/2/specs', { name: 'Maskenbrille', requires_release: true }],
+            [
+                'api/v1/device-types/2/specs',
+                { name: 'Standard', requires_release: false, swap_rule: 'match' },
+            ],
+            [
+                'api/v1/device-types/2/specs',
+                { name: 'Maskenbrille', requires_release: true, swap_rule: 'any' },
+            ],
             ['api/v1/device-types/2/specs/952', { active: false }],
-            ['api/v1/device-types/2/specs/951', { name: 'Normal' }],
+            ['api/v1/device-types/2/specs/951', { name: 'Normal', swap_rule: 'keep' }],
         ]);
     });
 

@@ -1,3 +1,4 @@
+import { featureText } from './features';
 import type { DeviceListItem } from '../api/devices';
 
 /** Höchstens so viele Treffer zeigt die Suche (KONZEPT.md, "User am Handy – Entscheidungen", 20). */
@@ -19,12 +20,7 @@ export function searchTokens(query: string): string[] {
 }
 
 function nameText(device: DeviceListItem): string {
-    return [
-        device.identifier,
-        device.deviceType.name,
-        device.spec?.name ?? '',
-        device.location.path,
-    ]
+    return [device.identifier, device.deviceType.name, featureText(device), device.location.path]
         .map(searchKey)
         .join('\n');
 }
@@ -37,7 +33,7 @@ function allText(device: DeviceListItem): string {
         device.manufacturer,
         device.model,
         device.deviceType.name,
-        device.spec?.name ?? null,
+        featureText(device),
         device.location.path,
     ]
         .filter((value): value is string => value !== null)
@@ -124,7 +120,7 @@ function tierOf(
     }
     const nameWords = [
         ...wordsOf(device.deviceType.name),
-        ...wordsOf(device.spec?.name ?? ''),
+        ...wordsOf(featureText(device)),
         ...wordsOf(device.location.path),
     ];
     const words = [...parts, ...nameWords];

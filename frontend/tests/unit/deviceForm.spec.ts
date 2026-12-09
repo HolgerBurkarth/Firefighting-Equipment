@@ -124,12 +124,23 @@ describe('Bearbeiten', () => {
     it('Spezifikation: geändert gesendet, beim Typwechsel leert sie der Server', () => {
         const masked = detail(7, { spec: { id: 11, name: 'Maskenbrille' } });
         const form = editFormFromDevice(masked);
-        expect(form.specId).toBe(11);
-        expect(editFormChanges(masked, { ...form, specId: 12 })).toEqual({ specId: 12 });
-        expect(editFormChanges(masked, { ...form, specId: null })).toEqual({ specId: null });
-        expect(editFormChanges(masked, { ...form, deviceTypeId: 2, specId: null })).toEqual({
+        expect(form.specIds).toEqual([11]);
+        expect(editFormChanges(masked, { ...form, specIds: [12] })).toEqual({ specIds: [12] });
+        expect(editFormChanges(masked, { ...form, specIds: [12, 11] })).toEqual({
+            specIds: [11, 12],
+        });
+        expect(editFormChanges(masked, { ...form, specIds: [] })).toEqual({ specIds: [] });
+        expect(editFormChanges(masked, { ...form, deviceTypeId: 2, specIds: [] })).toEqual({
             deviceTypeId: 2,
         });
+        const several = detail(8, {
+            features: [
+                { id: 7, name: 'gelb', swap_rule: 'keep' },
+                { id: 5, name: 'Maskenbrille', swap_rule: 'any' },
+            ],
+        });
+        expect(editFormFromDevice(several).specIds).toEqual([5, 7]);
+        expect(editFormChanges(several, editFormFromDevice(several))).toEqual({});
     });
 
     it('Zuordnung: geändert, geleert, beim Typwechsel nicht mitgesendet (M4)', () => {
@@ -153,7 +164,7 @@ describe('Bearbeiten', () => {
         expect(form).toEqual({
             identifier: 'M5',
             deviceTypeId: 1,
-            specId: null,
+            specIds: [],
             assignedToId: null,
             serialNumber: 'SN-5',
             manufacturer: 'Dräger',

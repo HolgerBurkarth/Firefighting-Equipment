@@ -186,7 +186,16 @@ function deviceServer(initial: Record<string, unknown>, respond: Respond = () =>
 
 const MASTER_DATA = {
     ...deviceTypeServer([
-        { id: 1, name: 'Atemschutzmaske', count: 3 },
+        {
+            id: 1,
+            name: 'Atemschutzmaske',
+            count: 3,
+            specs: [
+                { id: 5, name: 'gelb', swapRule: 'keep' },
+                { id: 6, name: 'Maskenbrille', swapRule: 'any' },
+                { id: 7, name: 'Alt', active: false },
+            ],
+        },
         { id: 2, name: 'Atemschutzgerät', count: 1 },
         { id: 3, name: 'Funkgerät', count: 1, active: false },
     ]),
@@ -377,6 +386,38 @@ test.describe('Gerätedetail', () => {
         await page.keyboard.press('Escape');
         await expect(dialog(page)).toHaveCount(0);
         await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    });
+
+    test.describe('Merkmale (09.12.2026)', () => {
+        useServer({
+            ...M1,
+            spec: { id: 5, name: 'gelb' },
+            features: [
+                { id: 7, name: 'Alt', swap_rule: 'match' },
+                { id: 5, name: 'gelb', swap_rule: 'keep' },
+            ],
+        });
+
+        test('mehrere als Kästchen, ein deaktiviertes bleibt wählbar', async ({
+            page,
+            apiRequests,
+        }) => {
+            await open(page);
+            await expect(page.getByTestId('master-data')).toContainText('Alt, gelb');
+            await page.getByRole('button', { name: 'Bearbeiten' }).click();
+            const checks = dialog(page).getByTestId('feature-checks');
+            await expect(checks.getByRole('checkbox')).toHaveCount(3);
+            await expect(checks.getByRole('checkbox', { name: 'gelb' })).toBeChecked();
+            await expect(checks.getByRole('checkbox', { name: 'Alt (deaktiviert)' })).toBeChecked();
+            await checks.getByRole('checkbox', { name: 'Alt (deaktiviert)' }).uncheck();
+            await checks.getByRole('checkbox', { name: 'Maskenbrille' }).check();
+            await dialog(page).getByRole('button', { name: 'Speichern' }).click();
+            await expect(dialog(page)).toHaveCount(0);
+            expect(lastBody(apiRequests, 'api/v1/devices/1/fields')).toEqual({
+                version: 1,
+                spec_ids: [5, 6],
+            });
+        });
     });
 
     test('Bearbeiten ohne Änderung schließt ohne Anfrage', async ({ page, apiRequests }) => {

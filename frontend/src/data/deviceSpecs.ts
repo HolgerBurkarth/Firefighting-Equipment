@@ -1,12 +1,18 @@
-import type { DeviceSpec, DeviceSpecChange, DeviceType } from '../api/deviceTypes';
+import {
+    SWAP_RULE_LABELS,
+    type DeviceSpec,
+    type DeviceSpecChange,
+    type DeviceType,
+    type SwapRule,
+} from '../api/deviceTypes';
 import { nameProblem, phpTrim, sameName } from './masterData';
 
-/** Höchstlänge des Namens einer Spezifikation (= DeviceSpecName::MAX_LENGTH, per Test gleich). */
+/** Höchstlänge des Namens eines Merkmals (= DeviceSpecName::MAX_LENGTH, per Test gleich). */
 export const DEVICE_SPEC_NAME_MAX_LENGTH = 50;
 
 /**
- * Eine Zeile der Spezifikationen im Fenster eines Ausrüstungstyps (Maskenverwaltung, M1): bestehende
- * mit ID, neue ohne. `key` hält Vue die Zeile stabil, auch bei neuen.
+ * Eine Zeile der Merkmale (früher Spezifikationen) im Fenster eines Ausrüstungstyps: bestehende mit ID, neue ohne;
+ * je Merkmal die Tauschregel (docs/PLAN-MERKMALE.md). `key` hält Vue die Zeile stabil, auch bei neuen.
  */
 export interface SpecDraft {
     readonly key: string;
@@ -14,6 +20,7 @@ export interface SpecDraft {
     name: string;
     requiresRelease: boolean;
     active: boolean;
+    swapRule: SwapRule;
 }
 
 /** Zeilen zum Bearbeiten aus dem gespeicherten Stand des Typs. */
@@ -24,6 +31,7 @@ export function specDraftsOf(type: DeviceType | null): SpecDraft[] {
         name: spec.name,
         requiresRelease: spec.requiresRelease,
         active: spec.active,
+        swapRule: spec.swapRule,
     }));
 }
 
@@ -38,12 +46,18 @@ export function newSpecDraft(): SpecDraft {
         name: '',
         requiresRelease: false,
         active: true,
+        swapRule: 'match',
     };
 }
 
-/** Was gesendet wird: neue Spezifikationen und Änderungen an bestehenden (nur geänderte Felder). */
+/** Was gesendet wird: neue Merkmale und Änderungen an bestehenden (nur geänderte Felder). */
 export type SpecOperation =
-    | { readonly kind: 'create'; readonly name: string; readonly requiresRelease: boolean }
+    | {
+          readonly kind: 'create';
+          readonly name: string;
+          readonly requiresRelease: boolean;
+          readonly swapRule: SwapRule;
+      }
     | { readonly kind: 'update'; readonly id: number; readonly change: DeviceSpecChange };
 
 /**
@@ -59,7 +73,12 @@ export function specOperations(
         const name = phpTrim(draft.name);
         if (draft.id === null) {
             if (name !== '') {
-                operations.push({ kind: 'create', name, requiresRelease: draft.requiresRelease });
+                operations.push({
+                    kind: 'create',
+                    name,
+                    requiresRelease: draft.requiresRelease,
+                    swapRule: draft.swapRule,
+                });
             }
             continue;
         }
@@ -67,7 +86,12 @@ export function specOperations(
         if (before === undefined) {
             continue;
         }
-        const change: { name?: string; requiresRelease?: boolean; active?: boolean } = {};
+        const change: {
+            name?: string;
+            requiresRelease?: boolean;
+            active?: boolean;
+            swapRule?: SwapRule;
+        } = {};
         if (name !== before.name) {
             change.name = name;
         }
@@ -76,6 +100,9 @@ export function specOperations(
         }
         if (draft.active !== before.active) {
             change.active = draft.active;
+        }
+        if (draft.swapRule !== before.swapRule) {
+            change.swapRule = draft.swapRule;
         }
         if (Object.keys(change).length > 0) {
             operations.push({ kind: 'update', id: draft.id, change });
@@ -95,7 +122,11 @@ export function specProblems(drafts: readonly SpecDraft[]): Record<string, strin
         if (draft.id === null && phpTrim(draft.name) === '') {
             return;
         }
-        const problem = nameProblem(draft.name, DEVICE_SPEC_NAME_MAX_LENGTH);
+        const problem =
+            nameProblem(draft.name, DEVICE_SPEC_NAME_MAX_LENGTH) ??
+            (draft.name.includes(',')
+                ? 'Bitte ohne Komma (es trennt die Merkmale in der CSV-Datei).'
+                : null);
         if (problem !== null) {
             problems[draft.key] = problem;
             return;
@@ -107,16 +138,31 @@ export function specProblems(drafts: readonly SpecDraft[]): Record<string, strin
                 sameName(other.name, draft.name),
         );
         if (duplicate) {
-            problems[draft.key] = 'Diese Spezifikation gibt es schon.';
+            problems[draft.key] = 'Dieses Merkmal gibt es schon.';
         }
     });
     return problems;
 }
 
-/** Kurztext der Spezifikationen eines Typs für die Liste, z. B. „Standard · Maskenbrille (Freigabe)“. */
+/**
+ * Kurztext der Merkmale eines Typs für die Liste, z. B. „gelb (Ersatz muss es auch haben) · Maskenbrille (Freigabe,
+ * beim Tausch egal)“; die Standardregel „Muss gleich sein“ steht nicht dabei.
+ */
 export function specListText(type: DeviceType): string {
     return (type.specs ?? [])
         .filter((spec) => spec.active)
-        .map((spec) => (spec.requiresRelease ? `${spec.name} (Freigabe)` : spec.name))
+        .map((spec) => {
+            const notes = [
+                ...(spec.requiresRelease ? ['Freigabe'] : []),
+                ...(spec.swapRule === 'match' ? [] : [swapRuleShort(spec.swapRule)]),
+            ];
+            return notes.length === 0 ? spec.name : `${spec.name} (${notes.join(', ')})`;
+        })
         .join(' · ');
+}
+
+/** Regel klein geschrieben für Klammern, z. B. „beim Tausch egal“. */
+export function swapRuleShort(rule: SwapRule): string {
+    const label = SWAP_RULE_LABELS[rule];
+    return rule === 'any' ? label.charAt(0).toLowerCase() + label.slice(1) : label;
 }

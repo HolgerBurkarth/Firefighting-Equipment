@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { featureText } from '../data/features';
 import { RouterLink } from 'vue-router';
 import type { DeviceSummary } from '../api/devices';
 import StatusBadge from './StatusBadge.vue';
@@ -29,8 +30,8 @@ withDefaults(
         <span class="device-text">
             <span class="device-type"
                 >{{ device.deviceType.name
-                }}<template v-if="device.spec !== undefined">
-                    · {{ device.spec.name }}</template
+                }}<template v-if="featureText(device) !== ''">
+                    · {{ featureText(device) }}</template
                 ></span
             >
             <span class="device-location">{{ device.location.path }}</span>

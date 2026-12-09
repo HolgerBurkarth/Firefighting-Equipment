@@ -1,3 +1,4 @@
+import { swapMismatch } from './features';
 import type { DeviceListItem } from '../api/devices';
 import type { Location } from '../api/locations';
 import type { StockState } from '../api/stock';
@@ -147,9 +148,9 @@ export function swapCandidates(
             entry.id !== device.id &&
             entry.status === 'ready' &&
             wanted.includes(entry.deviceType.id) &&
-            // Gleiche Spezifikation (ohne nur gegen ohne) und keiner anderen Person zugeordnet: sonst lehnt der
-            // Server ab (Tausch seit 04.12.2026).
-            (entry.spec?.id ?? null) === (device.spec?.id ?? null) &&
+            // Merkmale passen nach ihren Tauschregeln (seit 09.12.2026) und keiner anderen Person zugeordnet: sonst
+            // lehnt der Server ab (Tausch seit 04.12.2026).
+            swapMismatch(device, entry) === null &&
             entry.assignedTo === undefined,
     );
     const found =

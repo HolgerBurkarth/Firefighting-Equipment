@@ -1,13 +1,14 @@
 import type { DeviceListItem } from '../api/devices';
 import type { Location } from '../api/locations';
+import { featureText, swapFits } from './features';
 import { topLocationOf } from './swap';
 
 /**
  * Sammeltausch auf „Suchen“ (Plan `docs/PLAN-SAMMELTAUSCH.md`, Entscheidungen Holger 04.12.2026): Erfasste
  * Ausrüstung kommt von selbst in eine von drei Gruppen. „Heraus“ steht auf einem Fahrzeug (F2), „Ersatz“ ist
  * einsatzbereit und steht in einem Lager, Raum oder extern, alles andere ist „nicht tauschbar“ (mit Grund). Paare
- * bilden nur derselbe Ausrüstungstyp mit derselben Spezifikation (F3, F4; ohne nur mit ohne), in der Reihenfolge
- * des Erfassens. „Jetzt tauschen“ geht erst, wenn jede Ausrüstung aus „heraus“ und „Ersatz“ einen Partner hat (F1).
+ * bilden nur derselbe Ausrüstungstyp, dessen Merkmale nach ihren Tauschregeln passen (F3, F4; seit 09.12.2026
+ * mehrere Merkmale, docs/PLAN-MERKMALE.md), als größtmögliche Zuordnung in der Reihenfolge des Erfassens. „Jetzt tauschen“ geht erst, wenn jede Ausrüstung aus „heraus“ und „Ersatz“ einen Partner hat (F1).
  */
 
 export type BulkSwapRole = 'out' | 'in' | 'blocked';
@@ -91,16 +92,49 @@ export function classifyForSwap(
     return { role: 'in', reason: null };
 }
 
-/** Typ und Spezifikation, wie sie zueinander passen müssen. */
-function pairKey(device: DeviceListItem): string {
-    return `${String(device.deviceType.id)}:${device.spec === undefined ? '-' : String(device.spec.id)}`;
+/** „Atemschutzmaske · gelb, Maskenbrille“ bzw. „Atemschutzmaske“ ohne Merkmale. */
+export function kindText(device: DeviceListItem): string {
+    const features = featureText(device);
+    return features === '' ? device.deviceType.name : `${device.deviceType.name} · ${features}`;
 }
 
-/** „Atemschutzmaske · gelb“ bzw. „Atemschutzmaske“ ohne Spezifikation. */
-export function kindText(device: DeviceListItem): string {
-    return device.spec === undefined
-        ? device.deviceType.name
-        : `${device.deviceType.name} · ${device.spec.name}`;
+/**
+ * Größtmögliche Zuordnung „heraus“ → „Ersatz“ (Kuhn): Die Tauschregeln sind nicht symmetrisch („Ersatz muss es auch
+ * haben“), daher genügt kein Gruppieren nach gleichen Merkmalen. Herausgehende und Ersatz werden je in der Reihenfolge
+ * des Erfassens versucht; eine spätere kann einer früheren ihren Ersatz nur abnehmen, wenn diese einen anderen findet.
+ */
+function matchPairs(
+    outs: readonly DeviceListItem[],
+    ins: readonly DeviceListItem[],
+): Map<number, DeviceListItem> {
+    const fits = outs.map((out) => ins.filter((inn) => swapFits(out, inn)));
+    const holder = new Map<number, number>();
+    const tryOut = (index: number, visited: Set<number>): boolean => {
+        for (const inn of fits[index] ?? []) {
+            if (visited.has(inn.id)) {
+                continue;
+            }
+            visited.add(inn.id);
+            const other = holder.get(inn.id);
+            if (other === undefined || tryOut(other, visited)) {
+                holder.set(inn.id, index);
+                return true;
+            }
+        }
+        return false;
+    };
+    outs.forEach((_, index) => {
+        tryOut(index, new Set());
+    });
+    const result = new Map<number, DeviceListItem>();
+    for (const inn of ins) {
+        const index = holder.get(inn.id);
+        const out = index === undefined ? undefined : outs[index];
+        if (out !== undefined) {
+            result.set(out.id, inn);
+        }
+    }
+    return result;
 }
 
 /** Gruppen und Paare der erfassten Ausrüstung (in der Reihenfolge des Erfassens). */
@@ -109,8 +143,8 @@ export function planBulkSwap(
     locations: readonly Location[] | null,
     usedOnly = false,
 ): BulkSwapPlan {
-    const outs = new Map<string, DeviceListItem[]>();
-    const ins = new Map<string, DeviceListItem[]>();
+    const outs: DeviceListItem[] = [];
+    const ins: DeviceListItem[] = [];
     const blocked: BulkSwapBlocked[] = [];
     for (const device of devices) {
         const found = classifyForSwap(device, locations, usedOnly);
@@ -118,43 +152,34 @@ export function planBulkSwap(
             blocked.push({ device, reason: found.reason ?? '' });
             continue;
         }
-        const target = found.role === 'out' ? outs : ins;
-        const key = pairKey(device);
-        target.set(key, [...(target.get(key) ?? []), device]);
+        (found.role === 'out' ? outs : ins).push(device);
     }
+    const matched = matchPairs(outs, ins);
+    const taken = new Set([...matched.values()].map((device) => device.id));
     const pairs: BulkSwapPair[] = [];
     const unpaired: BulkSwapUnpaired[] = [];
-    for (const [key, group] of outs) {
-        const partners = ins.get(key) ?? [];
-        group.forEach((out, index) => {
-            const partner = partners[index];
-            if (partner === undefined) {
-                unpaired.push({
-                    device: out,
-                    role: 'out',
-                    reason: `Es fehlt ein Ersatz: ${kindText(out)}`,
-                });
-            } else {
-                pairs.push({
-                    out,
-                    in: partner,
-                    person:
-                        out.assignedTo !== undefined && out.deviceType.id === partner.deviceType.id
-                            ? out.assignedTo.name
-                            : null,
-                });
-            }
-        });
-    }
-    for (const [key, group] of ins) {
-        const taken = outs.get(key)?.length ?? 0;
-        for (const device of group.slice(taken)) {
+    for (const out of outs) {
+        const partner = matched.get(out.id);
+        if (partner === undefined) {
             unpaired.push({
-                device,
-                role: 'in',
-                reason: `Keine passende Ausrüstung auf einem Fahrzeug: ${kindText(device)}`,
+                device: out,
+                role: 'out',
+                reason: `Es fehlt ein Ersatz: ${kindText(out)}`,
+            });
+        } else {
+            pairs.push({
+                out,
+                in: partner,
+                person: out.assignedTo !== undefined ? out.assignedTo.name : null,
             });
         }
+    }
+    for (const device of ins.filter((inn) => !taken.has(inn.id))) {
+        unpaired.push({
+            device,
+            role: 'in',
+            reason: `Keine passende Ausrüstung auf einem Fahrzeug: ${kindText(device)}`,
+        });
     }
     // Paare in der Reihenfolge des Erfassens der herausgehenden Ausrüstung.
     const order = new Map(devices.map((device, index) => [device.id, index]));

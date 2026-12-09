@@ -701,8 +701,8 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   (`classifyForSwap`, `planBulkSwap`): „heraus“ = Fahrzeug (Ebene 1 Art Fahrzeug ohne Aufgabe Lager, auch im Fach, Status
   egal), „Ersatz“ = einsatzbereit, nicht zugeordnet, sonst (Lager, Räume, extern), „nicht tauschbar“ mit Grund
   (ausgesondert, verliehen, Sammelstelle/Werkstatt/Rückgabe, Einmalgerät bei `single_use_used_only`, unbekannter
-  Standort). Paare nur gleicher Typ und gleiche Spezifikation (ohne nur mit ohne), in der Reihenfolge des Erfassens; kein
-  Umschalten von Hand. „Jetzt tauschen (N)“ erst, wenn keine Ausrüstung ohne Partner bleibt und ein Zustand gewählt ist
+  Standort). Paare nur gleicher Typ, deren Merkmale nach den Tauschregeln passen (seit 09.12.2026), als größtmögliche Zuordnung
+  in der Reihenfolge des Erfassens; kein Umschalten von Hand. „Jetzt tauschen (N)“ erst, wenn keine Ausrüstung ohne Partner bleibt und ein Zustand gewählt ist
   (einer für alle, ohne Vorauswahl, „in Wartung“ nur mit `mayChooseMaintenance`); Rückfrage `bulkSwapConfirmText`, dann
   je Paar `swapEquipment` nacheinander („3 von 8 getauscht …“), ohne Verbindung je Paar ein Eintrag `swap` in der
   Warteschlange wie beim einzelnen Tausch. Geht eine Zuordnung über, nennen Paarzeile (`bulk-swap-person`), Rückfrage
@@ -2904,6 +2904,15 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   (`DeviceFeature::text`); CSV-Spalte „Merkmale“ (Import: Namen durch Komma, alte Überschrift „Spezifikation“ gilt weiter). „Mir
   zuordnen“ braucht die Freigabe für jedes Merkmal mit „nur mit Freigabe“. Typwechsel (Bearbeiten, Import, Wiederaufnehmen) leert
   die Merkmale. `purge-device-data` löscht `fe_device_features` vor den Geräten. Tests `DeviceFeatureTest`, `DeviceImportSpecTest`.
+  App: `DeviceFeature`/`features` an `DeviceSummary` (fehlt = keine; ohne Feld gilt `spec` als Merkmal mit „Muss gleich sein“,
+  `featuresOf` in `src/data/features.ts`), `SwapRule`/`SWAP_RULE_LABELS` in `src/api/deviceTypes.ts` (per Test gleich
+  `SwapRule.php`), Anzeige „gelb, Maskenbrille“ (`featureText`) in Liste, Karte, Stammdaten, Zuordnungen und Suche, Auswahl als
+  Kästchen `FeatureChecks` in „Bearbeiten“ und „Neue Ausrüstung“ (`specIds`; im Bearbeiten bleiben bisherige deaktivierte
+  wählbar), Tauschregel je Merkmal im Fenster des Typs (`AppSelect` „Beim Tausch – <Name>“, `SpecDraft.swapRule`, kein Komma
+  im Namen), Filter „Merkmal“. Tausch: `swapMismatch`/`swapFits` wie PHP; `swapCandidates` nach den Regeln, der Sammeltausch
+  bildet die größtmögliche Zuordnung (`matchPairs`, Kuhn) in der Reihenfolge des Erfassens. Tests Unit `features.spec.ts`,
+  `bulkSwap.spec.ts`, `deviceSpecs.spec.ts`, `deviceForm.spec.ts`, Browser `deviceTypes.spec.ts`, `deviceNew.spec.ts`,
+  `devices.spec.ts`, `deviceAdmin.spec.ts`.
 - Freigaben und Zuordnung Ausrüstung → Person (seit 04.12.2026, Maskenverwaltung M3, Anmerkung Phil; Migrationen 0071
   `fe_device_types.personal`, 0072 `fe_devices.assigned_to` (UNIQUE je Konto und Typ, nie bei ausgesonderter), 0073
   `fe_user_spec_releases`): Typ „persönlich zuordenbar“ über `POST device-types/{id}/personal`; Aktion `device.assign_self`

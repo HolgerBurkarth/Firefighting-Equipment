@@ -1,10 +1,31 @@
 import { apiRequest, isRecord, type ApiResult } from './client';
 import { isId } from './devices';
 
-/** Spezifikation eines Ausrüstungstyps (Maskenverwaltung), z. B. „Maskenbrille“. */
+/**
+ * Tauschregel eines Merkmals (= SwapRule in PHP, docs/PLAN-MERKMALE.md): `match` „Muss gleich sein“ (Standard),
+ * `keep` „Ersatz muss es auch haben“, `any` „Beim Tausch egal“.
+ */
+export type SwapRule = 'match' | 'keep' | 'any';
+
+export const SWAP_RULES: readonly SwapRule[] = ['match', 'keep', 'any'];
+
+/** Bezeichnungen wie SwapRule::label() (per Test gleich). */
+export const SWAP_RULE_LABELS: Readonly<Record<SwapRule, string>> = {
+    match: 'Muss gleich sein',
+    keep: 'Ersatz muss es auch haben',
+    any: 'Beim Tausch egal',
+};
+
+export function isSwapRule(value: unknown): value is SwapRule {
+    return typeof value === 'string' && (SWAP_RULES as readonly string[]).includes(value);
+}
+
+/** Merkmal eines Ausrüstungstyps (früher „Spezifikation“), z. B. „Maskenbrille“. */
 export interface DeviceSpec {
     readonly id: number;
     readonly name: string;
+    /** Tauschregel; fehlt das Feld (Server vor den Merkmalen): `match`. */
+    readonly swapRule: SwapRule;
     /** Nur mit Freigabe am Konto selbst zuordenbar. */
     readonly requiresRelease: boolean;
     /** Deaktiviert = kein neuer Wert; vorhandene Ausrüstung behält ihn. */
@@ -25,13 +46,15 @@ function parseSpecs(json: unknown): readonly DeviceSpec[] | null {
             !isId(entry['id']) ||
             typeof entry['name'] !== 'string' ||
             typeof entry['requires_release'] !== 'boolean' ||
-            typeof entry['active'] !== 'boolean'
+            typeof entry['active'] !== 'boolean' ||
+            (entry['swap_rule'] !== undefined && !isSwapRule(entry['swap_rule']))
         ) {
             return null;
         }
         specs.push({
             id: entry['id'],
             name: entry['name'],
+            swapRule: isSwapRule(entry['swap_rule']) ? entry['swap_rule'] : 'match',
             requiresRelease: entry['requires_release'],
             active: entry['active'],
         });
@@ -151,16 +174,17 @@ export function setDeviceTypeActive(
     );
 }
 
-/** POST device-types/{id}/specs (Admin): neue Spezifikation; Antwort der ganze Typ. */
+/** POST device-types/{id}/specs (Admin): neues Merkmal; Antwort der ganze Typ. */
 export function createDeviceSpec(
     typeId: number,
     name: string,
     requiresRelease: boolean,
+    swapRule: SwapRule = 'match',
     fetchFn?: typeof fetch,
 ): Promise<ApiResult<DeviceType>> {
     return apiRequest(`device-types/${String(typeId)}/specs`, parseDeviceTypeResponse, {
         method: 'POST',
-        body: { name, requires_release: requiresRelease },
+        body: { name, requires_release: requiresRelease, swap_rule: swapRule },
         ...(fetchFn && { fetchFn }),
     });
 }
@@ -170,6 +194,7 @@ export interface DeviceSpecChange {
     readonly name?: string;
     readonly requiresRelease?: boolean;
     readonly active?: boolean;
+    readonly swapRule?: SwapRule;
 }
 
 /** POST device-types/{id}/specs/{spec} (Admin, wiederholbar). */
@@ -190,6 +215,7 @@ export function updateDeviceSpec(
                     requires_release: change.requiresRelease,
                 }),
                 ...(change.active !== undefined && { active: change.active }),
+                ...(change.swapRule !== undefined && { swap_rule: change.swapRule }),
             },
             ...(fetchFn && { fetchFn }),
         },

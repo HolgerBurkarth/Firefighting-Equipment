@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { featureText } from '../data/features';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { ApiError } from '../api/client';
@@ -168,7 +169,7 @@ const specOptions = computed((): SelectOption[] => {
         return [];
     }
     return [
-        { value: ALL, label: 'Alle Spezifikationen' },
+        { value: ALL, label: 'Alle Merkmale' },
         ...[...specs]
             .sort((a, b) => compareNames(a.name, b.name))
             .map((spec) => ({
@@ -555,7 +556,7 @@ const canBulk = computed(
             v-if="specOptions.length > 0"
             v-model="specValue"
             class="filter-select"
-            label="Spezifikation"
+            label="Merkmal"
             :options="specOptions"
         />
         <AppSelect
@@ -782,8 +783,8 @@ const canBulk = computed(
                     </td>
                     <td class="cell-type">
                         {{ device.deviceType.name
-                        }}<span v-if="device.spec !== undefined" class="cell-spec">
-                            · {{ device.spec.name }}</span
+                        }}<span v-if="featureText(device) !== ''" class="cell-spec">
+                            · {{ featureText(device) }}</span
                         >
                     </td>
                     <td class="cell-location">{{ device.location.path }}</td>
