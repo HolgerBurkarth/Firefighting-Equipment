@@ -666,7 +666,7 @@ const bulkSwap: Build = async (page) => {
     await expect(page.getByTestId('bulk-swap-submit')).toBeEnabled();
     return {
         title: 'Mehrere auf einmal tauschen',
-        text: 'Nach Einsatz oder Übung tauschen Sie viele Ausrüstungen in einem Zug: Auf „Suchen“ tippen Sie auf „Tauschen (mehrere Ausrüstungen)“ und erfassen per Nummer oder Kamera die Ausrüstung vom Fahrzeug und ihren Ersatz aus dem Lager, in beliebiger Reihenfolge. Die App bildet Paare aus gleichem Typ und gleicher Spezifikation (eine gelbe Maske nur gegen eine gelbe). Was nicht passt, steht unter „Nicht tauschbar“ oder „Ohne passenden Partner“. Wählen Sie den Zustand für alle alten und tippen Sie auf „Jetzt tauschen“. Ist eine Maske einer Person zugeordnet, geht die Zuordnung auf den Ersatz über; die App nennt die Person.',
+        text: 'Nach Einsatz oder Übung tauschen Sie viele Ausrüstungen in einem Zug: Auf „Suchen“ tippen Sie auf „Tauschen (mehrere Ausrüstungen)“ und erfassen per Nummer oder Kamera die Ausrüstung vom Fahrzeug und ihren Ersatz aus dem Lager, in beliebiger Reihenfolge. Die App bildet Paare aus gleichem Typ, deren Merkmale nach den Tauschregeln passen (eine gelbe Maske nur gegen eine gelbe, eine Maskenbrille auch gegen eine Standardmaske). Die Tauschregeln legen Sie je Merkmal unter „Ausrüstungstypen“ fest. Was nicht passt, steht unter „Nicht tauschbar“ oder „Ohne passenden Partner“. Wählen Sie den Zustand für alle alten und tippen Sie auf „Jetzt tauschen“. Ist eine Maske einer Person zugeordnet, geht die Zuordnung auf den Ersatz über; die App nennt die Person.',
         shot: await shoot(page, [
             { target: field, label: 'Nummer oder Code' },
             { target: page.getByTestId('bulk-swap-pair').first(), label: 'Paar' },
