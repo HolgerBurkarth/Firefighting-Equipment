@@ -28,6 +28,8 @@ final class DeviceTypeJson
                 'id' => $s->id,
                 'name' => $s->name->value,
                 'requires_release' => $s->requiresRelease,
+                'swap_rule' => $s->swapRule->value,
+                'swap_rule_label' => $s->swapRule->label(),
                 'active' => $s->active,
             ], $type->specs),
             'device_count' => $type->deviceCount,

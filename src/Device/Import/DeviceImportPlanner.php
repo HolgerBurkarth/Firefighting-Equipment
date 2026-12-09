@@ -6,6 +6,7 @@ namespace FirefightingEquipment\Device\Import;
 
 use FirefightingEquipment\Device\Device;
 use FirefightingEquipment\Device\DeviceDate;
+use FirefightingEquipment\Device\DeviceFeature;
 use FirefightingEquipment\Device\DeviceField;
 use FirefightingEquipment\Device\DeviceRepository;
 use FirefightingEquipment\Device\DeviceStatus;
@@ -222,10 +223,10 @@ final readonly class DeviceImportPlanner
      */
     private function planNew(ImportRow $row, ?string $key, ?array $type, ?array $location, array $errors, array $digitIdentifiers, array $scanCodeWarnings, array $specs): ImportRowPlan
     {
-        $spec = null;
+        $found = [];
         $specText = $row->text(ImportColumn::Spec);
         if ($specText !== null && $type !== null) {
-            $spec = self::findSpec($specs, $type, $specText, null, $errors);
+            $found = self::findSpecs($specs, $type, $specText, [], $errors);
         }
         if ($row->deviceType === null) {
             $errors[] = 'Für eine neue Ausrüstung fehlt der Ausrüstungstyp.';
@@ -254,7 +255,7 @@ final readonly class DeviceImportPlanner
             $row->date(ImportColumn::NextInspectionDue),
             $row->text(ImportColumn::Note),
             $row->scanCode(),
-            specId: $spec['id'] ?? null,
+            specIds: self::specIds($found),
         );
 
         $changes = [new ImportChange(ImportColumn::Identifier, null, $row->identifier->value)];
@@ -265,8 +266,8 @@ final readonly class DeviceImportPlanner
             $changes,
             new ImportChange(ImportColumn::DeviceType, null, $type['name']),
         );
-        if ($spec !== null) {
-            $changes[] = new ImportChange(ImportColumn::Spec, null, $spec['name']);
+        if ($found !== []) {
+            $changes[] = new ImportChange(ImportColumn::Spec, null, self::specText($found));
         }
         array_push(
             $changes,
@@ -330,18 +331,23 @@ final readonly class DeviceImportPlanner
             $changes[] = new ImportChange(ImportColumn::DeviceType, $device->deviceTypeName, $type['name']);
         }
 
-        // Spezifikation: Spalte vorhanden = übernehmen (leer = keine); ohne Spalte bleibt sie, außer der Typ ändert sich.
+        // Merkmale: Spalte vorhanden = übernehmen (leer = keine); ohne Spalte bleiben sie, außer der Typ ändert sich.
+        // Spaltenwert in $fields: die IDs durch Komma getrennt (DeviceImport schreibt spec_id und fe_device_features).
         $typeChanged = $type !== null && $type['id'] !== $device->deviceTypeId;
         $targetType = $typeChanged ? $type : ['id' => $device->deviceTypeId, 'name' => $device->deviceTypeName, 'active' => true];
         $specText = $row->has(ImportColumn::Spec) ? $row->text(ImportColumn::Spec) : null;
-        $spec = match (true) {
-            $specText !== null => self::findSpec($specs, $targetType, $specText, $typeChanged ? null : $device->specId, $errors),
-            $row->has(ImportColumn::Spec), $typeChanged => null,
-            default => $device->specId === null ? null : ['id' => $device->specId, 'name' => (string) $device->specName, 'active' => true],
+        $newIds = match (true) {
+            $specText !== null => self::specIds(self::findSpecs($specs, $targetType, $specText, $typeChanged ? [] : $device->featureIds(), $errors)),
+            $row->has(ImportColumn::Spec), $typeChanged => [],
+            default => $device->featureIds(),
         };
-        if (($spec['id'] ?? null) !== $device->specId) {
-            $fields[DeviceField::Spec->value] = [$device->specName, $spec['name'] ?? null, $spec['id'] ?? null];
-            $changes[] = new ImportChange(ImportColumn::Spec, $device->specName, $spec['name'] ?? null);
+        if ($newIds !== $device->featureIds() || ($typeChanged && $device->specId !== null)) {
+            $newText = $specText === null ? null : self::specText(self::findSpecs($specs, $targetType, $specText, $device->featureIds(), $ignored));
+            $oldText = $device->fieldText(DeviceField::Spec);
+            $fields[DeviceField::Spec->value] = [$oldText, $newText, implode(',', $newIds)];
+            if ($oldText !== $newText) {
+                $changes[] = new ImportChange(ImportColumn::Spec, $oldText, $newText);
+            }
         }
 
         $locationId = null;
@@ -657,30 +663,57 @@ final readonly class DeviceImportPlanner
     }
 
     /**
-     * Spezifikation des Typs zu einem Namen (ohne Groß- und Kleinschreibung); unbekannt oder deaktiviert (außer
-     * der bisherigen) ergibt einen Fehler und null.
+     * Merkmale des Typs zu einer durch Komma getrennten Liste von Namen (ohne Groß- und Kleinschreibung, doppelte
+     * einmal); unbekannte oder deaktivierte (außer den bisherigen $current) ergeben je einen Fehler.
      *
      * @param array<int, array<string, array{id: int, name: string, active: bool}>> $specs
      * @param array{id: int, name: string, active: bool}                         $type
-     * @param list<string>                                                       $errors
+     * @param list<int>                                                          $current
+     * @param list<string>|null                                                  $errors
      *
-     * @return array{id: int, name: string, active: bool}|null
+     * @return list<array{id: int, name: string, active: bool}> nach ID
      */
-    private static function findSpec(array $specs, array $type, string $name, ?int $current, array &$errors): ?array
+    private static function findSpecs(array $specs, array $type, string $text, array $current, ?array &$errors): array
     {
-        $spec = $specs[$type['id']][mb_strtolower($name)] ?? null;
-        if ($spec === null) {
-            $errors[] = sprintf('Die Spezifikation „%s“ gibt es beim Ausrüstungstyp „%s“ nicht.', $name, $type['name']);
-
-            return null;
+        $errors ??= [];
+        $found = [];
+        foreach (explode(',', $text) as $name) {
+            $name = trim($name);
+            if ($name === '') {
+                continue;
+            }
+            $spec = $specs[$type['id']][mb_strtolower($name)] ?? null;
+            if ($spec === null) {
+                $errors[] = sprintf('Das Merkmal „%s“ gibt es beim Ausrüstungstyp „%s“ nicht.', $name, $type['name']);
+            } elseif (!$spec['active'] && !in_array($spec['id'], $current, true)) {
+                $errors[] = sprintf('Das Merkmal „%s“ ist deaktiviert.', $spec['name']);
+            } else {
+                $found[$spec['id']] = $spec;
+            }
         }
-        if (!$spec['active'] && $spec['id'] !== $current) {
-            $errors[] = sprintf('Die Spezifikation „%s“ ist deaktiviert.', $spec['name']);
+        ksort($found);
 
-            return null;
-        }
+        return array_values($found);
+    }
 
-        return $spec;
+    /**
+     * @param list<array{id: int, name: string, active: bool}> $specs
+     *
+     * @return list<int>
+     */
+    private static function specIds(array $specs): array
+    {
+        return array_map(static fn (array $s): int => $s['id'], $specs);
+    }
+
+    /**
+     * Namen wie DeviceFeature::text (nach Name, Komma); null ohne.
+     *
+     * @param list<array{id: int, name: string, active: bool}> $specs
+     */
+    private static function specText(array $specs): ?string
+    {
+        return DeviceFeature::text(array_map(static fn (array $s): DeviceFeature => new DeviceFeature($s['id'], $s['name']), $specs));
     }
 
     private static function display(ImportRow $row, ImportColumn $column): ?string

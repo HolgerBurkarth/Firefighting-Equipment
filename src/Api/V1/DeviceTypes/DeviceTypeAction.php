@@ -21,8 +21,8 @@ enum DeviceTypeAction
     case SetSingleUse;
     /** POST api/v1/device-types/{id}/personal {personal} (Maskenverwaltung, M3) */
     case SetPersonal;
-    /** POST api/v1/device-types/{id}/specs {name, requires_release?} (Maskenverwaltung) */
+    /** POST api/v1/device-types/{id}/specs {name, requires_release?, swap_rule?} (Maskenverwaltung, Merkmale) */
     case CreateSpec;
-    /** POST api/v1/device-types/{id}/specs/{spec} {name?, requires_release?, active?} (Maskenverwaltung) */
+    /** POST api/v1/device-types/{id}/specs/{spec} {name?, requires_release?, active?, swap_rule?} (Maskenverwaltung, Merkmale) */
     case UpdateSpec;
 }

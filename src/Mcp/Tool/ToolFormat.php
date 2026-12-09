@@ -41,10 +41,16 @@ final class ToolFormat
             'maintenance_due' => $device['next_inspection_due'] ?? null,
             'version' => $device['version'] ?? null,
         ];
-        // Spezifikation (Maskenverwaltung) nur, wenn gesetzt.
-        $spec = self::name($device['spec'] ?? null);
-        if ($spec !== null) {
-            $item['specification'] = $spec;
+        // Merkmale (Maskenverwaltung, docs/PLAN-MERKMALE.md) nur, wenn gesetzt.
+        $features = [];
+        foreach (is_array($device['features'] ?? null) ? $device['features'] : [] as $feature) {
+            $name = self::name($feature);
+            if ($name !== null) {
+                $features[] = $name;
+            }
+        }
+        if ($features !== []) {
+            $item['features'] = $features;
         }
         foreach (['days_overdue', 'days_until_due'] as $key) {
             if (array_key_exists($key, $device)) {

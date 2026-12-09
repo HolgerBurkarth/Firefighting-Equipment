@@ -11,7 +11,7 @@ namespace FirefightingEquipment\Device;
 final readonly class DeviceChanges
 {
     /**
-     * @param array<string, DeviceIdentifier|ScanCode|int|string|DeviceDate|null> $values nach DeviceField->value
+     * @param array<string, DeviceIdentifier|ScanCode|int|string|DeviceDate|list<int>|null> $values nach DeviceField->value
      *
      * @throws InvalidDeviceValueException keine Felder angegeben
      */
@@ -29,7 +29,8 @@ final readonly class DeviceChanges
                 DeviceField::Identifier => $value instanceof DeviceIdentifier,
                 DeviceField::ScanCode => $value === null || $value instanceof ScanCode,
                 DeviceField::DeviceType => is_int($value),
-                DeviceField::Spec, DeviceField::AssignedTo => $value === null || is_int($value),
+                DeviceField::Spec => is_array($value) && array_is_list($value) && array_filter($value, is_int(...)) === $value,
+                DeviceField::AssignedTo => $value === null || is_int($value),
                 DeviceField::ProcuredOn => $value === null || $value instanceof DeviceDate,
                 default => $value === null || is_string($value),
             };
@@ -66,13 +67,17 @@ final readonly class DeviceChanges
     }
 
     /**
-     * Neue Spezifikation (null = keine); nur sinnvoll mit has(DeviceField::Spec).
+     * Neue Merkmale, aufsteigend ohne doppelte; nur sinnvoll mit has(DeviceField::Spec).
+     *
+     * @return list<int>
      */
-    public function specId(): ?int
+    public function specIds(): array
     {
-        $value = $this->values[DeviceField::Spec->value] ?? null;
+        $value = $this->values[DeviceField::Spec->value] ?? [];
+        $ids = is_array($value) ? array_values(array_unique(array_filter($value, is_int(...)))) : [];
+        sort($ids);
 
-        return is_int($value) ? $value : null;
+        return $ids;
     }
 
     /**

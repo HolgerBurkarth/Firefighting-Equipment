@@ -154,7 +154,7 @@ final class DeviceImportFileTest extends TestCase
         $e = self::fileError("Kennung;Seriennumer;Farbe\r\nMA-01;1;rot\r\n");
 
         self::assertSame(
-            'Unbekannte Spalten: „Seriennumer“, „Farbe“. Möglich sind: Nummer, Scan-Code, Ausrüstungstyp, Spezifikation, Standort, Status, Nächste Wartung, Seriennummer, Hersteller, Modell, Beschaffungsdatum, Notiz.',
+            'Unbekannte Spalten: „Seriennumer“, „Farbe“. Möglich sind: Nummer, Scan-Code, Ausrüstungstyp, Merkmale, Standort, Status, Nächste Wartung, Seriennummer, Hersteller, Modell, Beschaffungsdatum, Notiz.',
             $e->getMessage(),
         );
         self::assertSame(['line' => 1, 'columns' => ['Seriennumer', 'Farbe']], $e->details);

@@ -127,14 +127,14 @@ final readonly class DeviceTypeRepository
      * @throws DeviceTypeNotFoundException
      * @throws DuplicateDeviceNameException Name am Typ schon vergeben (ohne Groß- und Kleinschreibung)
      */
-    public function createSpec(Tenant $tenant, int $typeId, DeviceSpecName $name, bool $requiresRelease): DeviceType
+    public function createSpec(Tenant $tenant, int $typeId, DeviceSpecName $name, bool $requiresRelease, SwapRule $swapRule = SwapRule::Match): DeviceType
     {
         $type = $this->find($tenant, $typeId) ?? throw DeviceTypeNotFoundException::forId($typeId);
         try {
             $this->pdo->prepare(
-                'INSERT INTO fe_device_type_specs (tenant_id, device_type_id, name, requires_release, active, created_at, updated_at)'
-                . ' VALUES (?, ?, ?, ?, 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
-            )->execute([$tenant->id, $typeId, $name->value, (int) $requiresRelease]);
+                'INSERT INTO fe_device_type_specs (tenant_id, device_type_id, name, requires_release, swap_rule, active, created_at, updated_at)'
+                . ' VALUES (?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
+            )->execute([$tenant->id, $typeId, $name->value, (int) $requiresRelease, $swapRule->value]);
         } catch (\PDOException $e) {
             throw self::isDuplicate($e) ? DuplicateDeviceNameException::spec($name, $type->name) : $e;
         }
@@ -143,13 +143,13 @@ final readonly class DeviceTypeRepository
     }
 
     /**
-     * Ändert Name, „nur mit Freigabe“ oder aktiv einer Spezifikation (null = unverändert); wiederholbar.
+     * Ändert Name, „nur mit Freigabe“, Tauschregel oder aktiv eines Merkmals (null = unverändert); wiederholbar.
      * Ausrüstung behält eine deaktivierte Spezifikation.
      *
      * @throws DeviceTypeNotFoundException Typ oder Spezifikation unbekannt bzw. fremd
      * @throws DuplicateDeviceNameException
      */
-    public function updateSpec(Tenant $tenant, int $typeId, int $specId, ?DeviceSpecName $name, ?bool $requiresRelease, ?bool $active): DeviceType
+    public function updateSpec(Tenant $tenant, int $typeId, int $specId, ?DeviceSpecName $name, ?bool $requiresRelease, ?bool $active, ?SwapRule $swapRule = null): DeviceType
     {
         $type = $this->find($tenant, $typeId) ?? throw DeviceTypeNotFoundException::forId($typeId);
         if (array_filter($type->specs, static fn (DeviceSpec $s): bool => $s->id === $specId) === []) {
@@ -168,6 +168,10 @@ final readonly class DeviceTypeRepository
         if ($active !== null) {
             $set[] = 'active = ?';
             $params[] = (int) $active;
+        }
+        if ($swapRule !== null) {
+            $set[] = 'swap_rule = ?';
+            $params[] = $swapRule->value;
         }
         if ($set !== []) {
             try {
@@ -234,7 +238,7 @@ final readonly class DeviceTypeRepository
             return [];
         }
         $stmt = $this->pdo->prepare(
-            'SELECT id, device_type_id, name, requires_release, active FROM fe_device_type_specs'
+            'SELECT id, device_type_id, name, requires_release, active, swap_rule FROM fe_device_type_specs'
             . ' WHERE tenant_id = ? AND device_type_id IN (' . implode(', ', array_fill(0, count($typeIds), '?')) . ')'
             . ' ORDER BY name, id',
         );
@@ -247,6 +251,7 @@ final readonly class DeviceTypeRepository
                 DeviceSpecName::fromString((string) $row['name']),
                 (int) $row['requires_release'] === 1,
                 (int) $row['active'] === 1,
+                SwapRule::from((string) $row['swap_rule']),
             );
         }
 
