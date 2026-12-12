@@ -1,7 +1,7 @@
 # Live-Test des Offline-Modus
 
 Offline-Modus (KONZEPT.md, "Offline-Modus – Entscheidungen", 48–56) nur in der Test-Stadt
-`https://www.prodad.de/firefighting/test/`, mit Testgeräten M90–M99 (Werte danach zurücksetzen).
+`https://www.prodad.de/firefighting/test/`, mit Testgeräten M90–M99 (Werte danach zurücksetzen). Seit 12.12.2026 heißen die Testgeräte LT1–LT10 (Klon aus Immendingen, siehe `docs/PLAN-KLON-TEST.md`); die Einträge unten nennen noch die alten Nummern.
 Echtes Offline (Flugmodus) kann Claude im Browser nicht prüfen; diese Punkte machte Holger bisher am
 iPhone. Seit 11.11.2026 prüft das Skript `npm run test:live-offline` (siehe unten, Abschnitt „Live-Lauf
 Offline“) das meiste selbst mit echtem `setOffline` in Chromium; das iPhone entfällt als regelmäßige

@@ -58,11 +58,11 @@ describe('Live-Lauf: Schutz', () => {
         expect(isAllowedUrl('https://example.org/firefighting/test/')).toBe(false);
     });
 
-    it('nur Ausrüstung M90–M99', () => {
-        for (const id of ['M90', 'M99']) {
+    it('nur Ausrüstung LT1–LT10', () => {
+        for (const id of ['LT1', 'LT9', 'LT10']) {
             expect(IDENTIFIER.test(id)).toBe(true);
         }
-        for (const id of ['M9', 'M100', 'M89', 'M900', 'm90', 'PA 90']) {
+        for (const id of ['LT', 'LT0', 'LT01', 'LT11', 'LT100', 'lt1', 'M90', 'M99', 'LT 1']) {
             expect(IDENTIFIER.test(id)).toBe(false);
         }
     });
@@ -86,7 +86,8 @@ describe('Live-Lauf: Schutz', () => {
 function device(id: number, typeId: number, locationId: number, status = 'ready'): LiveDevice {
     return {
         id,
-        identifier: `M${String(id)}`,
+        // IDs 90–99 bekommen die Nummern der Live-Testausrüstung LT1–LT10, andere eine fremde Nummer.
+        identifier: id >= 90 && id <= 99 ? `LT${String(id - 89)}` : `M${String(id)}`,
         version: 1,
         status,
         location: {

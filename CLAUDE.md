@@ -142,14 +142,16 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
        `npm run test:live-offline` (siehe unten, Punkt „Live-Lauf Offline“) meldet sich selbst an.
      - Keine Dateien herunterladen; CSV-Inhalte im Browser per JavaScript prüfen (den Blob vor dem
        Speichern abfangen).
-     - Testgeräte: Kennungen M90–M99 bzw. Gerätetyp „Live-Testtyp 2“; an bestehenden Geräten
-       geänderte Werte danach zurücksetzen.
+     - Testgeräte: Kennungen LT1–LT10 bzw. Gerätetyp „Live-Testtyp 2“ (seit 12.12.2026; vorher M90–M99, die
+       Nummern gehören seit dem Klon aus Immendingen zu kopierten Masken); an bestehenden Geräten
+       geänderte Werte danach zurücksetzen. Die übrige Ausrüstung der Test-Stadt ist ein Klon von Immendingen
+       (`bin/clone-to-test.php`) und soll ihm gleich bleiben: nur lesen bzw. Geändertes zurücksetzen.
      - Abläufe der Test-Stadt (seit 12.11.2026, Vorgabe Holger; Voraussetzung für alle Live-Tests):
-       dauerhaft freigeschaltet und vergeben sind die Aufgaben Lager („Lager Gerätehaus“),
-       Sammelstelle („Kleiderkammer“), Werkstatt („Atemschutzwerkstatt“), Ausgeliehen an
-       („Hattingen“) und Rückgabe („Ippingen“, seit 13.11.2026). Einschalten
+       dauerhaft freigeschaltet und vergeben sind (seit dem Klon vom 12.12.2026 wie in Immendingen) die Aufgaben
+       Lager („Pool“), Sammelstelle („benutzt“), Werkstatt („ASW TUT“), Ausgeliehen an („Hattingen“, „Ippingen“);
+       Rückgabe ist freigeschaltet, aber keinem Standort vergeben (wie in Immendingen). Einschalten
        erledigt Claude, sobald Holger als Super-Admin angemeldet ist. Zurücksetzen nach einem Test
-       heißt: M90–M99 bzw. „Live-Testtyp 2“ auf den Anfangsstand, verliehene Testgeräte zurück;
+       heißt: LT1–LT10 bzw. „Live-Testtyp 2“ auf den Anfangsstand, verliehene Testgeräte zurück;
        Aufgaben und Abläufe bleiben stehen. Ausnahme nur, wenn ein Test ausdrücklich das Abschalten
        prüft – dann danach wieder einschalten.
      - Ergebnis je geprüftem Punkt (☑/☒) in die passende LIVETEST-Datei (z. B.
@@ -161,7 +163,7 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
        nicht in der CI, nicht Teil von `npm run test:e2e`): Nur das Skript `npm run test:live-offline`
        darf sich anmelden, nur unter `https://www.prodad.de/firefighting/test/`, nur mit den zwei
        vorhandenen Konten der Test-Stadt (Konto #5 „Holger (Test)“, Rolle *Benutzer*; Konto #7 „Holger
-       Test 1“, Rolle „Live-Test Geräteträger“), nur mit Ausrüstung M90–M99; danach wird alles
+       Test 1“, Rolle „Live-Test Geräteträger“), nur mit Ausrüstung LT1–LT10; danach wird alles
        zurückgesetzt (`finally`). Zugangsdaten stehen in `frontend/tests/live/.env.local` (lokal, in
        `.gitignore`; Vorlage `.env.local.example`, Schlüssel `FF_LIVE_USER1_EMAIL`,
        `FF_LIVE_USER1_PASSWORD`, `FF_LIVE_USER2_EMAIL`, `FF_LIVE_USER2_PASSWORD`). Agenten öffnen,
@@ -178,8 +180,8 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
        App-Logik, IndexedDB, Warteschlange, Senden; kein echtes Offline). Ausgabe ☑/☒/☐ je Punkt
        (auch in `frontend/test-results/live-offline.txt`); der Agent trägt sie in
        `docs/frontend/LIVETEST-OFFLINE.md` bzw. `LIVETEST-PHASE-2.md` ein. Voraussetzung in der
-       Test-Stadt (richtet Claude ein): die Abläufe der Test-Stadt (siehe oben, u. a. Lager Gerätehaus
-       und Kleiderkammer als Sammelstelle) dauerhaft freigeschaltet, Rolle „Live-Test Geräteträger“ (ID 23) mit `device.used` und
+       Test-Stadt (richtet Claude ein): die Abläufe der Test-Stadt (siehe oben, u. a. Pool als Lager
+       und „benutzt“ als Sammelstelle) dauerhaft freigeschaltet, Rolle „Live-Test Geräteträger“ (ID 23) mit `device.used` und
        `device.swap`. Diagnose-Schalter (nur Fehlersuche): `FF_LIVE_ONE=1` nur Konto 1, `FF_LIVE_MEM=1` misst alle 500 ms den Speicher der Seite und aller Chromium-Prozesse (`tests/live/support/memoryGuard.ts`, Ausgabe `test-results/live-memory.txt`) und schließt den Browser bei über 1 GB Seite, über 3 GB gesamt, 10 s ununterbrochenem Wachstum oder 10 s ohne Antwort. Der „Absturz“ vom 11.11.2026 war kein Speicherproblem der App: Der Klick auf die Karte wartete wegen eines falschen Musters (`` im zusammengesetzten Kartentext, jetzt `cardTextPattern`) bis zum Ende der Testzeit, dann beendete Playwright den Browser. Ein Test, der in der Live-Umgebung hängt, braucht eine kurze Zeitgrenze je Aktion. Ein echtes iPhone entfällt als regelmäßige Prüfung („nur bei gemeldeten
        Problemen“). Nach jedem Deploy, der Offline, Warteschlange, Tausch, Benutzt melden, Service
        Worker oder Updates betrifft, führt der Agent den Lauf selbst aus (Befehl in `frontend/`, Dauer
