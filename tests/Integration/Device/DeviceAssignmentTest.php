@@ -241,6 +241,34 @@ final class DeviceAssignmentTest extends DeviceApiTestCase
     }
 
     /**
+     * T31 (12.12.2026): Ort der Ebene 1 je Ausrüstung (Fach → Fahrzeug) mit Art und Aufgabe; Geräteträger ohne Zuordnung
+     * (nur Kontoart user mit „Mir zuordnen“, aktiv; Admins und *Benutzer* nie).
+     */
+    public function testOverviewNamesPlacesAndWearersWithout(): void
+    {
+        $this->pdo()->prepare("UPDATE fe_locations SET task = 'workshop' WHERE id = ?")->execute([$this->room]);
+        $before = self::json($this->api('GET', 'assignments'));
+        self::assertSame([['id' => $this->wearerId, 'name' => 'Anna Träger']], $before['wearers_without']);
+        self::assertSame([], $before['places']);
+
+        $a = $this->createViaApi('MA-01');
+        self::assertSame(200, $this->assignSelf($a['id'])->statusCode());
+        $after = self::json($this->api('GET', 'assignments'));
+        self::assertSame([], $after['wearers_without']);
+        self::assertSame($this->hlf, $after['devices'][0]['place_id'], 'Fach G1 gehört zum HLF 20');
+        self::assertSame([['id' => $this->hlf, 'name' => 'HLF 20', 'kind' => 'vehicle', 'task' => null]], $after['places']);
+
+        $moved = self::json($this->api('POST', 'devices/' . $a['id'] . '/state', ['version' => $a['version'] + 1, 'location_id' => $this->room, 'status' => 'maintenance']));
+        self::assertSame('maintenance', $moved['device']['status'], json_encode($moved, JSON_THROW_ON_ERROR));
+        $workshop = self::json($this->api('GET', 'assignments'));
+        self::assertSame([['id' => $this->room, 'name' => 'Lager', 'kind' => 'room', 'task' => 'workshop']], $workshop['places']);
+
+        // Ohne persönlich zuordenbaren Typ keine Liste.
+        self::assertSame(200, $this->api('POST', 'device-types/' . $this->typeId . '/personal', ['personal' => false])->statusCode());
+        self::assertSame([], self::json($this->api('GET', 'assignments'))['wearers_without']);
+    }
+
+    /**
      * @param array<string, mixed> $extra
      *
      * @return \FirefightingEquipment\Http\JsonResponse

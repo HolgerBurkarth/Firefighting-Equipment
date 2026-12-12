@@ -8,6 +8,19 @@ Eintrag: Datum, Commit-Betreff (der Agent trägt den Betreff seines Commits ein;
 committet er selbst, pushen tut nur der Nutzer), was sich geändert hat, warum, Tests, Stelle in
 `CLAUDE.md`.
 
+## 2026-12-12 – „Zuordnungen nach Ort, Dashboard und Meine Ausrüstung (T31)“
+
+Wunsch Holger (12.12.2026): Übersicht, wo die persönlich zugeordnete Ausrüstung gerade ist. Nur Erweiterung von `GET assignments`,
+keine Migration, `ClientApi` unverändert:
+
+- je Eintrag in `devices` zusätzlich `place_id` (Standort der Ebene 1, bei einem Fach dessen Fahrzeug bzw. Raum);
+- `places [{id, name, kind, task}]`: diese Standorte (`task` = Aufgabe oder `null`);
+- `wearers_without [{id, name}]`: aktive, nicht gesperrte Konten der Kontoart `user`, deren Rolle `device.assign_self` hat und denen
+  keine (nicht ausgesonderte) Ausrüstung zugeordnet ist; gezählt über alle Geräte, nicht nur die sichtbaren; leer, wenn es keinen
+  persönlich zuordenbaren Typ gibt.
+- Code `src/Device/Assignment/AssignmentOverviewRepository.php`, `AssignmentListHandler`. Test
+  `DeviceAssignmentTest::testOverviewNamesPlacesAndWearersWithout`. CLAUDE.md: „Freigaben und Zuordnung Ausrüstung → Person“.
+
 ## 2026-12-09 – „Mehrere Merkmale je Ausrüstung mit Tauschregel (Backend)“
 
 Antwort Phil (Immendingen, 09.12.2026) auf die Fragen zum Sammeltausch, Plan `docs/PLAN-MERKMALE.md`. Aus der

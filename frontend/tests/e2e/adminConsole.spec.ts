@@ -57,6 +57,7 @@ const MENU_LABELS = [
     'Suchen',
     'Termine',
     'Ausrüstung',
+    'Zuordnungen',
     'Standorte',
     'Ausrüstungstypen',
     /^Benutzer\s*2$/,

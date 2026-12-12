@@ -107,6 +107,53 @@ test.describe('Mir zuordnen (Geräteträger)', () => {
         );
         await expect(page.getByTestId('assign-self')).toHaveCount(0);
     });
+
+    test('„Meine Ausrüstung“: Reiter „Meine“, nur die eigene (T31)', async ({ page }) => {
+        await page.goto('/firefighting/test/suchen');
+        await page.getByTestId('tab-my-equipment').click();
+        await expect(page).toHaveURL(/meine-ausruestung$/);
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Meine Ausrüstung');
+        const list = page.getByTestId('my-equipment');
+        await expect(list.getByTestId('device-card')).toHaveCount(1);
+        await expect(list).toContainText('M4');
+        await expect(list).not.toContainText('M6');
+        await expect(page.getByTestId('my-equipment-since')).toContainText('dort seit');
+        await list.getByTestId('device-card').click();
+        await expect(page.getByTestId('assigned-to-me')).toHaveText('Ihnen zugeordnet.');
+    });
+});
+
+test.describe('Meine Ausrüstung ohne Zuordnung (T31)', () => {
+    test.use({
+        api: {
+            'GET api/v1/auth/me': { status: 200, body: meBody('user', 'Anna', WEARER) },
+            'GET api/v1/devices': devicesEndpoint([M5, M6]),
+        },
+    });
+
+    test('Hinweis und Weg zu „Suchen“', async ({ page }) => {
+        await page.goto('/firefighting/test/meine-ausruestung');
+        await expect(page.getByTestId('my-equipment-empty')).toContainText(
+            'Ihnen ist keine Ausrüstung zugeordnet.',
+        );
+        await page.getByRole('link', { name: 'Zu „Suchen“' }).click();
+        await expect(page).toHaveURL(/suchen$/);
+    });
+});
+
+test.describe('Kein Reiter „Meine“ ohne „Mir zuordnen“ (T31)', () => {
+    test.use({
+        api: {
+            'GET api/v1/auth/me': { status: 200, body: meBody('user', 'Ben') },
+            'GET api/v1/devices': devicesEndpoint([M5]),
+        },
+    });
+
+    test('Benutzer ohne die Aktion', async ({ page }) => {
+        await page.goto('/firefighting/test/suchen');
+        await expect(page.getByRole('link', { name: 'Profil' })).toBeVisible();
+        await expect(page.getByTestId('tab-my-equipment')).toHaveCount(0);
+    });
 });
 
 test.describe('Admin', () => {
@@ -167,8 +214,10 @@ test.describe('Admin', () => {
                 return {
                     status: 200,
                     body: {
-                        devices: list.map((entry) => fullDevice(entry)),
+                        devices: list.map((entry) => ({ ...fullDevice(entry), place_id: 10 })),
                         device_types: [TYPES[0]],
+                        places: [{ id: 10, name: 'HLF 20', kind: 'vehicle', task: null }],
+                        wearers_without: [{ id: 12, name: 'Dora Ohne' }],
                     },
                 };
             },
@@ -192,11 +241,54 @@ test.describe('Admin', () => {
         await expect(page.getByTestId('master-data')).toContainText('Ben Kurz');
     });
 
+    test('Menü „Zuordnungen“ und Ansicht „Nach Ort“ (T31)', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.goto('/firefighting/test/geraete');
+        await page.getByRole('navigation').getByRole('link', { name: 'Zuordnungen' }).click();
+        await expect(page).toHaveURL(/zuordnungen$/);
+        await expect(page.getByTestId('view-place')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('place-tile-all')).toContainText('2');
+        await expect(page.getByTestId('place-tile-vehicle')).toContainText('2');
+        await expect(page.getByTestId('place-tile-workshop')).toContainText('0');
+        const group = page.getByTestId('place-group-10');
+        await expect(group.getByRole('heading', { level: 2 })).toHaveText('HLF 20 · 2');
+        await expect(group).toContainText('Anna');
+        await expect(group).toContainText('Ben Kurz');
+        await expect(group).toContainText('G1');
+
+        await page.getByTestId('place-tile-workshop').click();
+        await expect(page.getByTestId('place-group-10')).toHaveCount(0);
+        await page.getByTestId('place-tile-workshop').click();
+        await expect(page.getByTestId('place-group-10')).toBeVisible();
+
+        await expect(page.getByTestId('wearers-without')).toContainText(
+            '1 Geräteträger hat keine persönliche Ausrüstung.',
+        );
+        await page.getByTestId('wearers-without').getByRole('button', { name: 'Anzeigen' }).click();
+        await expect(page.getByTestId('wearers-without')).toContainText('Dora Ohne');
+
+        await page.getByTestId('view-person').click();
+        await expect(page).toHaveURL(/zuordnungen\?ansicht=person$/);
+        await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Anna', 'Ben Kurz']);
+    });
+
+    test('Dashboard: Kachel „Persönliche Ausrüstung“ (T31)', async ({ page }) => {
+        await page.goto('/firefighting/test/dashboard');
+        const tile = page.getByTestId('tile-assignments');
+        await expect(tile).toContainText('Persönliche Ausrüstung');
+        await expect(tile).toContainText('2 Fahrzeug');
+        await expect(page.getByTestId('tile-assignments-without')).toHaveText(
+            '1 Geräteträger ohne Zuordnung',
+        );
+        await tile.click();
+        await expect(page).toHaveURL(/zuordnungen$/);
+    });
+
     test('Übersicht „Zuordnungen“: je Person, Filter in der Adresse', async ({
         page,
         apiRequests,
     }) => {
-        await page.goto('/firefighting/test/zuordnungen');
+        await page.goto('/firefighting/test/zuordnungen?ansicht=person');
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zuordnungen');
         await expect(page.getByTestId('assignment-count')).toHaveText(
             '2 zugeordnete Ausrüstungen · 2 Personen',
@@ -210,16 +302,17 @@ test.describe('Admin', () => {
 
         await page.getByRole('combobox', { name: 'Ausrüstungstyp' }).click();
         await page.getByRole('option', { name: 'Atemschutzmaske', exact: true }).click();
-        await expect(page).toHaveURL(/zuordnungen\?typ=1$/);
+        await expect(page).toHaveURL(/zuordnungen\?ansicht=person&typ=1$/);
         await page.getByRole('combobox', { name: 'Merkmal' }).click();
         await page.getByRole('option', { name: 'Maskenbrille', exact: true }).click();
-        await expect(page).toHaveURL(/zuordnungen\?typ=1&spezifikation=4$/);
+        await expect(page).toHaveURL(/zuordnungen\?ansicht=person&typ=1&spezifikation=4$/);
         await expect(page.getByTestId('assignment-count')).toHaveText('0 zugeordnete Ausrüstungen');
         expect(
             apiRequests
                 .filter((request) => request.path === 'api/v1/assignments')
-                .map((request) => new URL(request.url).search),
-        ).toEqual(['', '?device_type_id=1', '?device_type_id=1&spec_id=4']);
+                .map((request) => new URL(request.url).search)
+                .filter((search) => search !== ''),
+        ).toEqual(['?device_type_id=1', '?device_type_id=1&spec_id=4']);
 
         await page.getByTestId('assignment-group-7').waitFor({ state: 'detached' });
         await page.getByRole('combobox', { name: 'Ausrüstungstyp' }).click();

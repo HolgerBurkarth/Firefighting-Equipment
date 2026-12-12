@@ -8,7 +8,8 @@ const router = useRouter();
 
 /**
  * Mit einer Seite der Konsole vorne „Dashboard“ (F8: führt ohne Dashboard zur ersten erlaubten
- * Seite); Suchen und Prüffristen nur mit ihrem Recht; Profil immer.
+ * Seite); Suchen und Prüffristen nur mit ihrem Recht; „Meine“ (T31) nur ohne Konsole und mit „Mir
+ * zuordnen“ (Geräteträger); Profil immer.
  */
 const consoleStart = computed(() =>
     session.value === null ? null : consoleRoute(router, session.value),
@@ -70,6 +71,27 @@ function allowed(name: string): boolean {
                     <path d="M4 10h16" />
                 </svg>
                 Termine
+            </RouterLink>
+            <RouterLink
+                v-if="consoleStart === null && allowed('my-equipment')"
+                class="tab"
+                :to="{ name: 'my-equipment' }"
+                data-testid="tab-my-equipment"
+            >
+                <svg
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                >
+                    <circle cx="9" cy="8" r="4" />
+                    <path d="M2 21c1-4 3.5-6 7-6s6 2 7 6" />
+                    <path d="M16 11l2 2 4-4" />
+                </svg>
+                Meine
             </RouterLink>
             <RouterLink class="tab" :to="{ name: 'profile' }">
                 <svg

@@ -232,3 +232,13 @@ Punkte nach `docs/usability/BENUTZERTEST-2026-11.md`.
 - Nicht live geprüft (keine Spezifikation und keine Zuordnung an Live-Testtyp 2; Browser- und PHP-Tests decken es ab): gelb nur gegen gelb, Zuordnung geht über mit Name im Beleg, Offline-Warteschlange, Kamera.
 - ☐ Offen für Holger: am Handy mehrere Masken per Kamera erfassen und tauschen; mit einer gelben Maske und einer zugeordneten Maske prüfen (Person im Beleg).
 - Zurückgesetzt: M90 HLF 20 / G1, M93 HLF 20, M91 und M94 Lager Gerätehaus, alle einsatzbereit (Kommentar „Live-Test zurückgesetzt“).
+
+## 09.12.2026: Mehrere Merkmale mit Tauschregel (Build `53e2b0415416`, Test-Stadt, Claude in Chrome)
+
+- ☑ Migrationen 0077/0078 liefen beim Deploy (Sicherung vorher); bestehende Merkmale von „Live-Testtyp 2“ (Live-Brille, Live-Standard, beide deaktiviert) mit Regel „Muss gleich sein“.
+- ☑ „Ausrüstungstypen“ → „Live-Testtyp 2 bearbeiten“: je Merkmal „Beim Tausch – <Name>“ mit „Muss gleich sein“, „Ersatz muss es auch haben“, „Beim Tausch egal“; Live-Brille egal, Live-Standard „Ersatz muss es auch haben“, beide aktiv → „Merkmale von „Live-Testtyp 2“ gespeichert.“, Zeile „Merkmale: Live-Brille (Freigabe, beim Tausch egal) · Live-Standard (Ersatz muss es auch haben)“.
+- ☑ M93 „Bearbeiten“: Merkmale als Kästchen, beide gewählt → Stammdaten „Merkmale: Live-Brille, Live-Standard“; API `features` mit beiden, `spec` = Live-Brille (kleinste ID).
+- ☑ Server: Tausch M93 → M94 (ohne Merkmale) abgelehnt, 409 „… Der Ersatz muss auch „Live-Standard“ haben.“ (nichts gebucht).
+- ☑ Sammeltausch: M93 + M92 (ohne Merkmale) → kein Paar („Es fehlt ein Ersatz: Live-Testtyp 2 · Live-Brille, Live-Standard“); M94 mit nur Live-Standard dazu → Paar M93 ⇄ M94 (Brille egal), M92 ohne Partner. Nicht getauscht.
+- ☐ Offen für Holger: am Handy Merkmale wählen; bei den Masken in Immendingen Merkmale und Regeln wie gewünscht einstellen (gelb „Ersatz muss es auch haben“, Maskenbrille „Beim Tausch egal“).
+- Zurückgesetzt: M93 und M94 ohne Merkmale (Kommentar „Live-Test zurückgesetzt“), Live-Brille und Live-Standard wieder deaktiviert mit „Muss gleich sein“; alle M90–M95 einsatzbereit am bisherigen Standort.

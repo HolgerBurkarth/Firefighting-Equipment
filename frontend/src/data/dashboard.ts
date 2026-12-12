@@ -1,6 +1,7 @@
 import type { TenantEventEntry } from '../api/deviceEvents';
 import type { DeviceSummaryCounts } from '../api/deviceSummary';
 import { eventLines } from './eventDisplay';
+import { placeSummary, type PlaceCategory } from './assignments';
 
 /** Texte der Kacheln auf dem Dashboard (Mockup „Main“). */
 export interface DashboardTile {
@@ -54,6 +55,28 @@ export function stockTile(counts: {
             counts.outOfService === 0
                 ? `Alle ${of} mit Sollbestand vollständig`
                 : `von ${of} mit Sollbestand`,
+    };
+}
+
+/**
+ * „Persönliche Masken“ (T31): Zahl der zugeordneten, darunter die Verteilung „22 Fahrzeug · 6 Lager · 3 Werkstatt“;
+ * `warning` nennt die Geräteträger ohne Zuordnung.
+ */
+export function assignmentsTile(counts: {
+    readonly total: number;
+    readonly byPlace: Readonly<Record<PlaceCategory, number>>;
+    readonly wearersWithout: number;
+}): DashboardTile & { readonly warning: string } {
+    const summary = placeSummary(counts.byPlace);
+    return {
+        value: String(counts.total),
+        detail: summary === '' ? 'Noch keine Ausrüstung zugeordnet' : summary,
+        warning:
+            counts.wearersWithout === 0
+                ? ''
+                : counts.wearersWithout === 1
+                  ? '1 Geräteträger ohne Zuordnung'
+                  : `${String(counts.wearersWithout)} Geräteträger ohne Zuordnung`,
     };
 }
 

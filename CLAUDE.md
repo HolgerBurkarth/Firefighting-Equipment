@@ -2933,9 +2933,20 @@ committen, pushen, CI grün bekommen, deployen. Ersetzt die frühere Regel „Pu
   benutzt gemeldet wird), danach Bestätigung wie beim Speichern. Ausrüstungstypen: Kästchen „persönlich zuordenbar“, Chip
   „persönlich“. Benutzer „Bearbeiten“: „Freigaben“ (`releases`, nur Spezifikationen mit Freigabe, nur mit `users` Ändern).
   Gerätedetail „Bearbeiten“: „Zugeordnet an“ (nur persönliche Typen und `users` Ansehen; die Konten lädt erst das Feld), die
-  Stammdaten zeigen es. Seite „Zuordnungen“ (`AssignmentsPage`, `zuordnungen?typ=…&spezifikation=…`, Route `assignments`,
-  `devices` Ansehen, unter „Ausrüstung“; Link `assignments-link` in der Ausrüstungsliste, nur mit persönlichen Typen): je Person,
-  Suche. Tests Browser `assignments.spec.ts`, `users.spec.ts`, `deviceTypes.spec.ts`, Unit `assignments.spec.ts`,
+  Stammdaten zeigen es. Seite „Zuordnungen“ (`AssignmentsPage`, `zuordnungen?ansicht=person&typ=…&spezifikation=…`, Route
+  `assignments`, `devices` Ansehen; seit 12.12.2026, T31, eigener Menüeintrag nach „Ausrüstung“, Symbol `assignment`, der Knopf in
+  der Ausrüstungsliste entfällt): Standard „Nach Ort“ mit Kacheln (alle, auf Fahrzeugen, im Lager / Raum, in der Werkstatt;
+  `placeCategory`: Aufgabe Werkstatt, sonst Art Fahrzeug, sonst Lager), Gruppen je Standort der Ebene 1 (`groupByPlace`, Fach aus dem
+  Pfad `compartmentOf`, außer bei Fahrzeugen „seit …“) und „N Geräteträger haben keine persönliche Ausrüstung“ (`wearers-without`);
+  „Nach Person“ wie bisher; Suche mit UND über Person, Nummer, Merkmale, Standort. `GET assignments` liefert dafür zusätzlich je
+  Ausrüstung `place_id`, `places [{id, name, kind, task}]` und `wearers_without [{id, name}]` (aktive, nicht gesperrte Konten der
+  Kontoart `user` mit `device.assign_self` ohne zugeordnete Ausrüstung, gezählt über alle Geräte; leer ohne persönlichen Typ;
+  `AssignmentOverviewRepository`). Dashboard: Kachel „Persönliche Ausrüstung“ (`tile-assignments`, `assignmentsTile`: Anzahl,
+  `placeSummary` „22 Fahrzeug · 6 Lager · 3 Werkstatt“, „N Geräteträger ohne Zuordnung“; `adminOverview` mit `scope.assignments` =
+  `devices` Ansehen, nur mit persönlichem Typ). Geräteträger: Seite „Meine Ausrüstung“ (`MyEquipmentPage`, `meine-ausruestung`, Route
+  `my-equipment`, Layout `user`, Recht `device.assign_self` und `search`, in `PRECACHED_PAGES`; Reiter „Meine“ `tab-my-equipment` in
+  `UserTabBar` nur ohne Konsole): nur die eigene aus der lokalen Liste (`myAssigned`, also auch offline), „dort seit …“; ohne
+  „Ihnen ist keine Ausrüstung zugeordnet.“ mit Link zu „Suchen“. Tests Browser `assignments.spec.ts`, `users.spec.ts`, `deviceTypes.spec.ts`, Unit `assignments.spec.ts`,
   `deviceForm.spec.ts`.
 - Einschränkung „Darf „in Wartung“ nicht setzen“ (seit 04.12.2026, Maskenverwaltung, M2, Anmerkung Phil; Migration 0070
   `fe_roles.restrict_no_maintenance`, CHECK: nie bei Admin): `Restriction::NoMaintenance` (`no_maintenance`, im Katalog,
