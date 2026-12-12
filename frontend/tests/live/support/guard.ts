@@ -9,7 +9,7 @@ export const PATH_PREFIX = '/firefighting/test/';
 export const ACCOUNT_IDS = { user1: 5, user2: 7 } as const;
 
 /** Nur diese Ausrüstung darf der Lauf anfassen. */
-export const IDENTIFIER = /^M9\d$/;
+export const IDENTIFIER = /^LT(?:[1-9]|10)$/;
 
 export class GuardViolation extends Error {}
 
@@ -79,7 +79,7 @@ function parseBody(request: Request): unknown {
 
 /**
  * Sicherung für einen Kontext: Alles außerhalb der Test-Stadt wird abgebrochen und gemeldet;
- * ändernde Anfragen an Ausrüstung außerhalb von `allowed` (M90–M99, vom Lauf ermittelt) ebenso.
+ * ändernde Anfragen an Ausrüstung außerhalb von `allowed` (LT1–LT10, vom Lauf ermittelt) ebenso.
  * Gibt die gesammelten Verstöße zurück; der Lauf prüft sie am Ende.
  */
 export async function installGuard(
@@ -121,8 +121,8 @@ export async function open(page: Page, path: string): Promise<void> {
 
 /**
  * Muster für den Text einer Karte in der Trefferliste: Er beginnt mit der Nummer, direkt gefolgt vom
- * Typ („M94Live-Testtyp 2 …“, die Teile stehen ohne Leerzeichen im Text). Kein `\b` nach der Nummer,
- * es fände nie etwas; „nicht von einer weiteren Ziffer gefolgt“ trennt M9 von M94.
+ * Typ („LT4Live-Testtyp 2 …“, die Teile stehen ohne Leerzeichen im Text). Kein `\b` nach der Nummer,
+ * es fände nie etwas; „nicht von einer weiteren Ziffer gefolgt“ trennt LT1 von LT10.
  */
 export function cardTextPattern(identifier: string): RegExp {
     return new RegExp(`^${identifier}(?![0-9])`);

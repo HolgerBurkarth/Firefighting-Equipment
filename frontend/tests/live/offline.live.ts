@@ -30,7 +30,7 @@ import { ResultList } from './support/results';
 
 /**
  * Live-Lauf „Offline“ gegen die Test-Stadt (`npm run test:live-offline`; CLAUDE.md, "Autonomer
- * Ablauf", Schritt 5). Zwei vorhandene Konten (aus `.env.local`), nur Ausrüstung M90–M99, danach
+ * Ablauf", Schritt 5). Zwei vorhandene Konten (aus `.env.local`), nur Ausrüstung LT1–LT10, danach
  * wird alles zurückgesetzt. Chromium mit echtem `context.setOffline` (Service Worker), WebKit
  * (iPhone 13) nur mit abgebrochenen API-Anfragen: Dort umgeht `setOffline` den Service Worker, es
  * gibt also weder Start noch Neuladen ohne Netz, keine Kamera und keinen Flugmodus.
@@ -68,8 +68,8 @@ async function expectSentOnce(list: Recorded[], path: string): Promise<void> {
 async function openDevice(page: Page, identifier: string): Promise<void> {
     await open(page, 'suchen');
     await page.getByRole('searchbox').fill(identifier);
-    // Der Text der Karte ist zusammengesetzt („M94Live-Testtyp 2 …“): kein \b nach der Nummer, sondern
-    // „nicht von einer weiteren Ziffer gefolgt“ (sonst fände M9 auch M94). Mit \b wartete der Klick
+    // Der Text der Karte ist zusammengesetzt („LT4Live-Testtyp 2 …“): kein \b nach der Nummer, sondern
+    // „nicht von einer weiteren Ziffer gefolgt“ (sonst fände LT1 auch LT10). Mit \b wartete der Klick
     // ohne Ende auf eine Karte, die längst da war (Live-Lauf 11.11.2026).
     await page
         .getByTestId('device-card')
@@ -290,9 +290,9 @@ async function chromiumPart(
         monitor.sampleEvery(3000);
         p1.setDefaultTimeout(30_000);
     }
-    const listed = await api<{ devices: LiveDevice[] }>(p1, 'GET', 'devices?q=M9&limit=200');
+    const listed = await api<{ devices: LiveDevice[] }>(p1, 'GET', 'devices?q=LT&limit=200');
     const listed2 = p2
-        ? await api<{ devices: LiveDevice[] }>(p2, 'GET', 'devices?q=M9&limit=200')
+        ? await api<{ devices: LiveDevice[] }>(p2, 'GET', 'devices?q=LT&limit=200')
         : listed;
     const visible2 = new Set(listed2.data.devices.map((device) => device.id));
     const pick: Pick = pickDevices(listed.data.devices, visible2);
@@ -412,7 +412,7 @@ async function chromiumPart(
         results.skip(
             'C1–C6',
             'Konto 1: Offline-Umbuchen',
-            'keine passende Ausrüstung M90–M99 (einsatzbereit, für beide Konten sichtbar)',
+            'keine passende Ausrüstung LT1–LT10 (einsatzbereit, für beide Konten sichtbar)',
         );
     }
 
@@ -438,7 +438,7 @@ async function chromiumPart(
         results.skip(
             'C7',
             'Benutzt melden offline',
-            'keine Sammelstelle in der Test-Stadt freigeschaltet (Kleiderkammer)',
+            'keine Sammelstelle in der Test-Stadt freigeschaltet („benutzt“)',
         );
     } else {
         const used = pick.used;
@@ -636,7 +636,7 @@ async function main(): Promise<ResultList> {
         if (run.violations.length > 0) {
             results.items.push({
                 id: 'G1',
-                text: 'Schutz (nur Test-Stadt, nur M90–M99)',
+                text: 'Schutz (nur Test-Stadt, nur LT1–LT10)',
                 mark: '☒',
                 detail: [...new Set(run.violations)].join('; '),
             });
@@ -674,6 +674,6 @@ async function execute(): Promise<void> {
     expect(results?.failed ?? 1).toBe(0);
 }
 
-test('Live-Lauf Offline (Test-Stadt, M90–M99)', async () => {
+test('Live-Lauf Offline (Test-Stadt, LT1–LT10)', async () => {
     await execute();
 });

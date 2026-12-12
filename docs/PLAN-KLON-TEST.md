@@ -9,7 +9,7 @@ Server, die Test-Stadt vorher mit `purge-device-data` leeren.
 1. `php85 bin/tenant.php purge-device-data --slug=test` (Probelauf), dann mit `--execute --confirm=test` (legt eine Sicherung an).
 2. `php85 bin/clone-to-test.php --from=immendingen` (Probelauf: zeigt, was übernommen bzw. zusammengeführt wird).
 3. `php85 bin/clone-to-test.php --from=immendingen --execute` (legt vorher eine Sicherung `vor-klon-test` an).
-4. Claude legt danach in der Test-Stadt die Live-Testausrüstung M90–M99 („Live-Testtyp 2“) und die Aufgaben der Abläufe wieder an
+4. Claude legt danach in der Test-Stadt die Live-Testausrüstung LT1–LT10 (seit 12.12.2026; M90–M93 gibt es in Immendingen) („Live-Testtyp 2“) und die Aufgaben der Abläufe wieder an
    und trägt die neuen Namen der Standorte in CLAUDE.md ein.
 
 ## Was übernommen wird

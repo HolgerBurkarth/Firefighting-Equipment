@@ -11,7 +11,7 @@ export interface Pick {
 }
 
 /**
- * Wählt aus der Ausrüstung M90–M99 aus, was der Lauf braucht: zwei Paare gleichen Typs an
+ * Wählt aus der Ausrüstung LT1–LT10 aus, was der Lauf braucht: zwei Paare gleichen Typs an
  * verschiedenen Standorten (Tausch), je eine Ausrüstung zum Umbuchen und für „Benutzt melden“.
  * Nur einsatzbereite, für beide Konten sichtbare Ausrüstung, keine Einmalgeräte, nie doppelt.
  */
