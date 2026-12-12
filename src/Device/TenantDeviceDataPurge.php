@@ -8,7 +8,9 @@ use FirefightingEquipment\Tenant\Tenant;
 
 /**
  * Löscht Geräte, Historie, Standorte, Quittungen der Buchungen und Hinweise (samt Verlauf) einer
- * Stadt (bin/tenant.php purge-device-data).
+ * Stadt (bin/tenant.php purge-device-data), dazu was an Geräten bzw. Standorten hängt: Merkmale,
+ * Verleihe, Rückgabe-Aushänge und Sollbestand (seit 12.12.2026; vorher scheiterte der Befehl in
+ * Städten mit diesen Daten am Fremdschlüssel).
  *
  * Bewusste Ausnahme von "Geräte werden nie gelöscht" und "Historie nur INSERT": nur für Städte ohne
  * echte Daten (z. B. Testdaten vor der Erstbefüllung). Deshalb eine eigene Klasse statt einer Methode
@@ -76,6 +78,10 @@ final readonly class TenantDeviceDataPurge
             $bookings = $this->delete('DELETE FROM fe_device_bookings WHERE tenant_id = ?', $tenant);
             $events = $this->delete('DELETE FROM fe_device_events WHERE tenant_id = ?', $tenant);
             $this->delete('DELETE FROM fe_device_features WHERE tenant_id = ?', $tenant);
+            $this->delete('DELETE FROM fe_device_loans WHERE tenant_id = ?', $tenant);
+            $this->delete('DELETE FROM fe_return_points WHERE tenant_id = ?', $tenant);
+            $this->delete('DELETE FROM fe_stock_rule_types WHERE tenant_id = ?', $tenant);
+            $this->delete('DELETE FROM fe_stock_rules WHERE tenant_id = ?', $tenant);
             $devices = $this->delete('DELETE FROM fe_devices WHERE tenant_id = ?', $tenant);
             $locations = $this->delete('DELETE FROM fe_locations WHERE tenant_id = ? AND level = 2', $tenant)
                 + $this->delete('DELETE FROM fe_locations WHERE tenant_id = ? AND level = 1', $tenant);
