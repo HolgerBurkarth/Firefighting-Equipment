@@ -3145,7 +3145,8 @@ mehreren `chooseText` und die Vorschläge; öffentlich, höchstens 8 verliehene,
   ist ein Fehler): Standorte der Stadt und Rollen mit Standortfilter `FOR UPDATE`, `DELETE` von
   `fe_role_locations` (die Rollen behalten `filter_locations = 1`, sehen also nichts, bis im Editor
   neu ausgewählt wird; `version` + 1, `updated_by` NULL), `fe_device_notice_actions`,
-  `fe_device_notices`, `fe_device_bookings`, `fe_device_events`, `fe_devices`, `fe_locations` Ebene 2,
+  `fe_device_notices`, `fe_device_bookings`, `fe_device_events`, `fe_device_features`, `fe_device_loans`,
+  `fe_return_points`, `fe_stock_rule_types`, `fe_stock_rules` (seit 12.12.2026), `fe_devices`, `fe_locations` Ebene 2,
   dann Ebene 1, jeweils `WHERE tenant_id = ?`. Gerätetypen, Benutzer,
   Einladungscodes, Sitzungen, Rollen und die Stadt bleiben. Ausgabe: gelöschte Anzahlen, die Rollen
   mit Standortfilter (auch im Probelauf, „Rollen mit Standortfilter: N (Namen)“) und Pfad der Sicherung.
@@ -3178,6 +3179,25 @@ mehreren `chooseText` und die Vorschläge; öffentlich, höchstens 8 verliehene,
   (`tests/Integration/Device/SeedTestCityCommandTest`, `FixedClock`; Unit-Tests
   `tests/Unit/Device/Seed/TestCityDataTest`, `tests/Unit/Cli/SeedTestCityScriptTest`), nie gegen
   `config.local.php`; live führt ihn nur der Nutzer aus.
+
+### Klon in die Test-Stadt (`bin/clone-to-test.php`)
+- `php bin/clone-to-test.php --from=KÜRZEL [--execute] [--config=PFAD]` (seit 12.12.2026, Wunsch Holger, Plan
+  `docs/PLAN-KLON-TEST.md`; Code `src/Cli/CloneToTestCommand.php`, `src/Tenant/Clone/` `TenantCloner`, `CloneReport`,
+  `TenantCloneException`). Exit-Codes 0/1/2. README "Bestand einer Stadt in die Test-Stadt klonen".
+- Ziel AUSSCHLIESSLICH `TenantCloner::TARGET_SLUG` = `test` (fest im Code, keine Option; `TenantCloner` prüft es selbst
+  noch einmal); Quelle jede andere Stadt, nur gelesen. Nur in eine Test-Stadt ohne Gerätedaten (`TenantDeviceDataPurge::count`).
+- Bewusste Ausnahme von „schreibt nur über die Repositorys“: kopiert Zeilen per SQL mit neuen IDs und unveränderten Zeiten,
+  in EINER Transaktion (Probelauf = dieselbe Transaktion, zurückgenommen). Mit `--execute` vorher Probelauf, dann Sicherung
+  (`DatabaseBackup`, Zusatz `vor-klon-test`), dann der Klon.
+- `TenantCloner::TABLES` ordnet jede Spalte jeder kopierten Tabelle ein (`map` = Bezug über die Zuordnung, `copy`,
+  `merge`), `SKIPPED_TABLES` nennt die nie kopierten (Sitzungen, Tokens, Bremse, Einladungscodes, OAuth, Claude,
+  Rückgabe-Aushänge, Mail-Auswahl, Stadt, Logo). Eine neue Spalte oder Tabelle (Migration) lässt den Klon bzw. den Test
+  `CloneToTestCommandTest::testEveryTableIsClonedOrSkipped` scheitern, bis sie eingeordnet ist.
+- Zusammenführen: Typen, Merkmale, Gründe und Rollen nach Namen (Einstellungen der Quelle, Rechte ersetzt; Admin bleibt),
+  Standard-Rollen über `system_key`, Konten nach E-Mail (Konto der Test-Stadt bleibt unverändert). Neue Konten mit
+  Passwort-Hash der Quelle, `notify_device_log` 0, `claude_access` `off`, ohne Einladungscode.
+- Agenten führen den Befehl nur in Tests gegen die Testdatenbank aus (`tests/Integration/Tenant/CloneToTestCommandTest`,
+  `tests/Unit/Cli/CloneToTestScriptTest`); live nur der Nutzer.
 
 ## Gerätetypen und Standorte (API)
 - Nur unter Städten (unter `service` gibt es die Routen nicht, 404). Lesen: `Access::Authenticated`

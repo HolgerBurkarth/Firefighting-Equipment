@@ -1768,7 +1768,7 @@ php bin/tenant.php purge-device-data --slug=immendingen --execute --confirm=imme
 ```
 
 Löscht **alle** Geräte, Ereignisse (Historie), Standorte, Quittungen der Buchungen und Hinweise
-(samt Verlauf) einer Stadt, z. B. Testdaten vor der Erstbefüllung. Bewusste Ausnahme von „Geräte und Historie werden nie gelöscht“: nur für Städte
+(samt Verlauf) einer Stadt, dazu Merkmale an Geräten, Verleihe, Rückgabe-Aushänge und Sollbestand, z. B. Testdaten vor der Erstbefüllung. Bewusste Ausnahme von „Geräte und Historie werden nie gelöscht“: nur für Städte
 ohne echte Daten verwenden. Gerätetypen, Benutzer, Einladungscodes, Sitzungen und die Stadt selbst
 bleiben unverändert; andere Städte sind nie betroffen.
 
@@ -1830,6 +1830,38 @@ Auf dem Server (nur in der Test-Stadt):
 ```
 cd ~/htdocs/apps/firefighting-equipment && php85 bin/seed-test-city.php --slug=test
 cd ~/htdocs/apps/firefighting-equipment && php85 bin/seed-test-city.php --slug=test --execute
+```
+
+### Bestand einer Stadt in die Test-Stadt klonen
+
+```
+php bin/clone-to-test.php --from=immendingen            # Probelauf
+php bin/clone-to-test.php --from=immendingen --execute  # kopieren (vorher Sicherung)
+```
+
+Kopiert den Bestand einer Stadt in die Test-Stadt, damit dort mit nachvollziehbaren Daten geübt und
+getestet werden kann (Plan `docs/PLAN-KLON-TEST.md`). **Ziel immer `test`** (fest im Code,
+`TenantCloner::TARGET_SLUG`, keine Option); die Quelle wird nur gelesen.
+
+- Kopiert: Ausrüstungstypen mit Merkmalen, Standorte mit Fächern und Aufgaben, freigeschaltete
+  Aufgaben, Rollen mit Rechten und „Sieht nur …“, Konten (Name, Rolle, Status, E-Mail, Passwort:
+  dieselbe Anmeldung wie in der Quelle), Freigaben, alle Ausrüstungen, Verlauf, Quittungen, Hinweise,
+  Verleihe, Sollbestand, Gründe für „Außer Haus“. Neue IDs, Zeiten unverändert.
+- Zusammengeführt: Ausrüstungstypen, Merkmale, Gründe und Rollen mit gleichem Namen (Einstellungen
+  der Quelle; Admin bleibt), Konten mit gleicher E-Mail (das Konto der Test-Stadt bleibt unverändert
+  und übernimmt die Einträge). Was nur die Test-Stadt hat (z. B. „Live-Testtyp 2“), bleibt.
+- Nicht kopiert: Sitzungen, Einmal-Links, Einladungscodes, Claude, Rückgabe-Aushänge (in der
+  Test-Stadt neu erzeugen), Mail-Einstellungen; kopierte Konten bekommen keine Mails „Log“ und keinen
+  Claude-Zugang. Name, Farbe und Logo der Test-Stadt bleiben.
+- Nur in eine Test-Stadt ohne Gerätedaten, vorher von Hand
+  `bin/tenant.php purge-device-data --slug=test`. Alles in einer Transaktion: Ein Fehler ändert
+  nichts. Kennt der Klon eine Spalte nicht (neue Migration), bricht er ab, bis sie eingeordnet ist.
+
+Auf dem Server:
+
+```
+cd ~/htdocs/apps/firefighting-equipment && php85 bin/clone-to-test.php --from=immendingen
+cd ~/htdocs/apps/firefighting-equipment && php85 bin/clone-to-test.php --from=immendingen --execute
 ```
 
 ## Super-Admins und Benutzer verwalten

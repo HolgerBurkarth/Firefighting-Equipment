@@ -145,7 +145,7 @@ final class TenantPurgeCommandTest extends DeviceSchemaTestCase
                 $expected['fe_roles'][$i] = [...$role, 'version' => (int) $role['version'] + 1, 'updated_at' => $after['fe_roles'][$i]['updated_at'], 'updated_by' => null];
             }
         }
-        foreach (['fe_device_events', 'fe_devices', 'fe_locations', 'fe_device_bookings', 'fe_device_notices', 'fe_device_notice_actions', 'fe_role_locations'] as $table) {
+        foreach (['fe_device_events', 'fe_devices', 'fe_locations', 'fe_device_bookings', 'fe_device_notices', 'fe_device_notice_actions', 'fe_role_locations', 'fe_device_loans', 'fe_return_points', 'fe_stock_rules', 'fe_stock_rule_types'] as $table) {
             $expected[$table] = array_values(array_filter(
                 $before[$table],
                 fn (array $row): bool => (int) $row['tenant_id'] !== $this->tenantId,
@@ -337,6 +337,12 @@ final class TenantPurgeCommandTest extends DeviceSchemaTestCase
             'other_occurred_at' => '2025-12-01 08:00:00', 'other_location_id' => $vehicle, 'other_status' => 'ready', 'status' => 'resolved',
         ]);
         $this->insert('fe_device_notice_actions', ['tenant_id' => $tenantId, 'notice_id' => $notice, 'action' => 'resolve', 'user_id' => $userId]);
+
+        // Verleih, Rückgabe-Aushang und Sollbestand (Fremdschlüssel auf Geräte bzw. Standorte).
+        $this->insert('fe_device_loans', ['tenant_id' => $tenantId, 'device_id' => $devices[0], 'borrower_location_id' => $room, 'lent_by' => $userId]);
+        $this->insert('fe_return_points', ['tenant_id' => $tenantId, 'location_id' => $room, 'secret_hash' => random_bytes(32), 'created_by' => $userId]);
+        $rule = $this->insert('fe_stock_rules', ['tenant_id' => $tenantId, 'location_id' => $vehicle, 'min_count' => 2]);
+        $this->insert('fe_stock_rule_types', ['rule_id' => $rule, 'tenant_id' => $tenantId, 'device_type_id' => $typeId]);
 
         // Rolle mit Datenfilter auf ein Fach und den Raum (Fremdschlüssel auf fe_locations).
         $role = $this->insert('fe_roles', ['tenant_id' => $tenantId, 'name' => 'Geräteträger', 'filter_locations' => 1]);
