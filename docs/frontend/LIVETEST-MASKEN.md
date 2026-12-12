@@ -34,3 +34,13 @@ Stand des Servers: Build `c676650dea74` (Commit „Anleitungen neu erzeugt (Mask
 ### Zurückgesetzt
 M91, M92, M94 einsatzbereit im „Lager Gerätehaus“, ohne Spezifikation und Zuordnung; Freigaben von Holger leer;
 „Live-Testtyp 2“ nicht persönlich, beide Spezifikationen deaktiviert (löschen geht nicht).
+
+## Zuordnungen nach Ort, Dashboard und Meine Ausrüstung (T31, Live-Test 12.12.2026, Build be0746901fdf)
+
+- ☑ Menü der Konsole: „Zuordnungen“ nach „Ausrüstung“.
+- ☑ „Nach Ort“ (Standard): Kacheln 1 alle / 1 auf Fahrzeugen / 0 Lager / 0 Werkstatt, Gruppe „HLF 20 · 1“ mit M3, Holger Test 1, Fach G1.
+- ☑ „Nach Person“: Adresse `?ansicht=person`, Gruppe „Holger Test 1“.
+- ☑ `GET assignments`: `places` (HLF 20, vehicle), `wearers_without` leer (kein Konto mit „Mir zuordnen“ ohne Zuordnung).
+- ☑ Dashboard: Kachel „Persönliche Ausrüstung · 1 · 1 Fahrzeug“.
+- ☑ „Meine Ausrüstung“ als Admin (ohne eigene Zuordnung): „Ihnen ist keine Ausrüstung zugeordnet.“ mit Link zu „Suchen“.
+- ☐ Für Holger: als Geräteträger (Konto „Holger Test 1“) am Handy Reiter „Meine“ in der Leiste unten, darin M3 mit „HLF 20 / G1“ und „dort seit …“.
