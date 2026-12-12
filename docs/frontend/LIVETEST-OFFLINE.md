@@ -157,3 +157,7 @@ Läufe:
   Fehlermeldungen der Seiten), `FF_LIVE_NET=route` (API-Anfragen abbrechen statt `setOffline`),
   `FF_LIVE_CHANNEL=chrome` (installiertes Chrome), `FF_LIVE_ONE=1` (nur Konto 1, Lauf endet nach C6),
   `FF_LIVE_LOGFILE=<Pfad>` (Browser-Log, danach löschen). Konto 2 läuft immer in einem eigenen Browser.
+
+## Live-Lauf 12.12.2026 (Build f5590d61a070, Test-Stadt als Klon von Immendingen, LT1–LT10)
+
+- ☑ C1–C10, B8a, W1–W3, R1: alle 15 Punkte grün (`npm run test:live-offline`); Ausrüstung danach auf den Anfangsstand zurückgesetzt.
