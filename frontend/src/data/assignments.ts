@@ -1,3 +1,4 @@
+import type { AssignmentOverview, AssignmentPlace } from '../api/assignments';
 import type { DeviceListItem, DeviceSummary } from '../api/devices';
 import type { DeviceType } from '../api/deviceTypes';
 
@@ -126,4 +127,109 @@ export function releasesText(
         .filter((option) => releases.includes(option.id))
         .map((option) => option.label)
         .join(', ');
+}
+
+/** Art des Orts in der Ansicht „Nach Ort“ (T31): Werkstatt (Aufgabe), Fahrzeug (Art), sonst Lager bzw. Raum. */
+export type PlaceCategory = 'vehicle' | 'store' | 'workshop';
+
+export const PLACE_CATEGORIES: readonly PlaceCategory[] = ['vehicle', 'store', 'workshop'];
+
+export const PLACE_CATEGORY_LABELS: Readonly<Record<PlaceCategory, string>> = {
+    vehicle: 'auf Fahrzeugen',
+    store: 'im Lager / Raum',
+    workshop: 'in der Werkstatt',
+};
+
+export function placeCategory(place: Pick<AssignmentPlace, 'kind' | 'task'>): PlaceCategory {
+    if (place.task === 'workshop') {
+        return 'workshop';
+    }
+    return place.kind === 'vehicle' ? 'vehicle' : 'store';
+}
+
+/** Eine Gruppe der Ansicht „Nach Ort“: ein Fahrzeug bzw. Raum mit der zugeordneten Ausrüstung dort. */
+export interface PlaceGroup {
+    readonly place: AssignmentPlace;
+    readonly category: PlaceCategory;
+    readonly devices: readonly DeviceListItem[];
+}
+
+/**
+ * Gruppiert je Ort: zuerst Fahrzeuge, dann Lager/Räume, dann Werkstatt, je Art nach Name (natürlich); in der Gruppe
+ * nach Nummer. Ohne Ort vom Server (ältere Version) gilt der Standort selbst als Raum.
+ */
+export function groupByPlace(
+    devices: readonly DeviceListItem[],
+    overview: Pick<AssignmentOverview, 'placeOf' | 'places'>,
+): PlaceGroup[] {
+    const known = new Map(overview.places.map((place) => [place.id, place]));
+    const groups = new Map<number, { place: AssignmentPlace; devices: DeviceListItem[] }>();
+    for (const device of devices) {
+        const placeId = overview.placeOf.get(device.id);
+        const place = (placeId === undefined ? undefined : known.get(placeId)) ?? {
+            id: -device.location.id,
+            name: device.location.path,
+            kind: 'room' as const,
+            task: null,
+        };
+        const group = groups.get(place.id) ?? { place, devices: [] };
+        group.devices.push(device);
+        groups.set(place.id, group);
+    }
+    const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+    return [...groups.values()]
+        .map((group) => ({
+            place: group.place,
+            category: placeCategory(group.place),
+            devices: [...group.devices].sort((a, b) =>
+                collator.compare(a.identifier, b.identifier),
+            ),
+        }))
+        .sort(
+            (a, b) =>
+                PLACE_CATEGORIES.indexOf(a.category) - PLACE_CATEGORIES.indexOf(b.category) ||
+                collator.compare(a.place.name, b.place.name),
+        );
+}
+
+/** Anzahl je Art des Orts. */
+export function placeCounts(groups: readonly PlaceGroup[]): Record<PlaceCategory, number> {
+    const counts: Record<PlaceCategory, number> = { vehicle: 0, store: 0, workshop: 0 };
+    for (const group of groups) {
+        counts[group.category] += group.devices.length;
+    }
+    return counts;
+}
+
+/** Fach innerhalb des Orts („G1“), leer, wenn die Ausrüstung direkt am Ort ist. */
+export function compartmentOf(device: DeviceListItem, place: AssignmentPlace): string {
+    const prefix = `${place.name} / `;
+    return device.location.path.startsWith(prefix) ? device.location.path.slice(prefix.length) : '';
+}
+
+/** Kurztext der Verteilung („22 Fahrzeug · 6 Lager · 3 Werkstatt“), nur Arten mit Ausrüstung. */
+export function placeSummary(counts: Readonly<Record<PlaceCategory, number>>): string {
+    const short: Record<PlaceCategory, string> = {
+        vehicle: 'Fahrzeug',
+        store: 'Lager',
+        workshop: 'Werkstatt',
+    };
+    return PLACE_CATEGORIES.filter((category) => counts[category] > 0)
+        .map((category) => `${String(counts[category])} ${short[category]}`)
+        .join(' · ');
+}
+
+/** „Meine Ausrüstung“ (T31): die dem Konto zugeordnete Ausrüstung aus der lokalen Liste, nach Typ und Nummer. */
+export function myAssigned(
+    devices: readonly DeviceListItem[],
+    accountId: number,
+): DeviceListItem[] {
+    const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+    return devices
+        .filter((device) => device.assignedTo?.id === accountId)
+        .sort(
+            (a, b) =>
+                collator.compare(a.deviceType.name, b.deviceType.name) ||
+                collator.compare(a.identifier, b.identifier),
+        );
 }

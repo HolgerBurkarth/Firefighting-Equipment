@@ -21,6 +21,8 @@ const logRead: PageRights = (p) => allows(p, 'log');
 export const PAGE_RIGHTS = {
     search: (p) => allows(p, 'search'),
     inspections: (p) => allows(p, 'due'),
+    // „Meine Ausrüstung“ (T31): wer sich Ausrüstung zuordnen darf (Geräteträger), aus der lokalen Liste.
+    'my-equipment': (p) => can(p, 'device.assign_self') && allows(p, 'search'),
     // Umbuchen-Ansicht (auch aus der Konsole über „Umbuchen / Status ändern“): GET devices/{id}.
     device: (p) => allows(p, 'search') || allows(p, 'devices'),
     dashboard: (p) => allows(p, 'dashboard'),

@@ -180,6 +180,13 @@ export function createRoutes(base: AppBase): RouteRecordRaw[] {
             meta: { roles: TENANT_ROLES, rights: PAGE_RIGHTS.search, layout: 'user' },
         });
         routes.push({
+            // Eigene persönlich zugeordnete Ausrüstung (T31, Geräteträger am Handy).
+            path: '/meine-ausruestung',
+            name: 'my-equipment',
+            component: () => import('../pages/MyEquipmentPage.vue'),
+            meta: { roles: TENANT_ROLES, rights: PAGE_RIGHTS['my-equipment'], layout: 'user' },
+        });
+        routes.push({
             path: '/prueffristen',
             name: 'inspections',
             component: () => import('../pages/InspectionsPage.vue'),

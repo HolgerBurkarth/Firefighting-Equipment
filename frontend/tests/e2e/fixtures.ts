@@ -256,6 +256,13 @@ async function fulfillApi(
             status: 200,
             json: { locations: [], summary: { locations: 0, out_of_service: 0 } },
         });
+    } else if (method === 'GET' && path === 'api/v1/assignments' && !isService) {
+        // Das Dashboard liest die Zuordnungen (T31, Kachel „Persönliche Ausrüstung“); ohne eigene
+        // Angabe keine persönlich zuordenbaren Typen, also keine Kachel.
+        await route.fulfill({
+            status: 200,
+            json: { devices: [], device_types: [], places: [], wearers_without: [] },
+        });
     } else if (method === 'GET' && path === 'api/v1/location-tasks' && !isService) {
         // „Standorte“ des Admins liest die freigeschalteten Aufgaben; ohne eigene Angabe keine.
         await route.fulfill({

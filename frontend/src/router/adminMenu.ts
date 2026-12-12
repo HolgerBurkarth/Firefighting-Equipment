@@ -3,6 +3,7 @@ export type AdminMenuIconName =
     | 'dashboard'
     | 'search'
     | 'devices'
+    | 'assignment'
     | 'location'
     | 'tag'
     | 'account'
@@ -44,8 +45,10 @@ export const ADMIN_MENU: readonly AdminMenuEntry[] = [
         route: 'devices',
         label: 'Ausrüstung',
         icon: 'devices',
-        sections: ['device-details', 'device-new', 'device-import', 'assignments'],
+        sections: ['device-details', 'device-new', 'device-import'],
     },
+    // Wo die persönlich zugeordnete Ausrüstung ist (T31, Wunsch Holger 12.12.2026).
+    { route: 'assignments', label: 'Zuordnungen', icon: 'assignment' },
     { route: 'locations', label: 'Standorte', icon: 'location' },
     { route: 'device-types', label: 'Ausrüstungstypen', icon: 'tag' },
     { route: 'maintenance', label: 'Wartung', icon: 'wrench' },

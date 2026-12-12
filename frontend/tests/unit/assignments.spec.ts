@@ -8,7 +8,12 @@ import {
     assignSelfNotice,
     assignSelfQuestion,
     assignSelfState,
+    compartmentOf,
     groupByAccount,
+    groupByPlace,
+    myAssigned,
+    placeCounts,
+    placeSummary,
     previousAssigned,
     releaseOptions,
     releasesText,
@@ -112,6 +117,81 @@ describe('API', () => {
         const all = respond(200, json);
         await fetchAssignments({}, all.fetch);
         expect(all.requests[0]?.url).toMatch(/\/api\/v1\/assignments$/);
+    });
+});
+
+describe('Ansicht „Nach Ort“ (T31)', () => {
+    const json = {
+        devices: [
+            { ...detailJson(4, { assigned_to: { id: 7, name: 'Anna' } }), place_id: 10 },
+            {
+                ...detailJson(5, {
+                    assigned_to: { id: 8, name: 'Ben' },
+                    location: { id: 30, name: 'Atemschutzwerkstatt', path: 'Atemschutzwerkstatt' },
+                }),
+                place_id: 30,
+            },
+            {
+                ...detailJson(6, {
+                    assigned_to: { id: 9, name: 'Cem' },
+                    location: { id: 20, name: 'Lager', path: 'Lager' },
+                }),
+                place_id: 20,
+            },
+        ],
+        device_types: [],
+        places: [
+            { id: 30, name: 'Atemschutzwerkstatt', kind: 'room', task: 'workshop' },
+            { id: 20, name: 'Lager', kind: 'room', task: 'store' },
+            { id: 10, name: 'HLF 20', kind: 'vehicle', task: null },
+        ],
+        wearers_without: [{ id: 12, name: 'Dora' }],
+    };
+
+    it('liest Orte und Geräteträger ohne; ältere Server ohne die Felder', () => {
+        const overview = parseAssignmentOverview(json);
+        expect(overview?.placeOf.get(4)).toBe(10);
+        expect(overview?.wearersWithout).toEqual([{ id: 12, name: 'Dora' }]);
+        expect(parseAssignmentOverview({ ...json, places: [{ id: 1, kind: 'x' }] })).toBeNull();
+        const old = parseAssignmentOverview({ devices: json.devices, device_types: [] });
+        expect(old?.places).toEqual([]);
+        expect(old?.wearersWithout).toEqual([]);
+    });
+
+    it('gruppiert Fahrzeuge, Lager, Werkstatt und zählt je Art', () => {
+        const overview = parseAssignmentOverview(json);
+        if (overview === null) {
+            throw new Error('ungültig');
+        }
+        const groups = groupByPlace(overview.devices, overview);
+        expect(groups.map((group) => [group.place.name, group.category])).toEqual([
+            ['HLF 20', 'vehicle'],
+            ['Lager', 'store'],
+            ['Atemschutzwerkstatt', 'workshop'],
+        ]);
+        const first = groups[0];
+        expect(
+            first === undefined ? '' : compartmentOf(first.devices[0] ?? mask(1), first.place),
+        ).toBe('G1');
+        const counts = placeCounts(groups);
+        expect(counts).toEqual({ vehicle: 1, store: 1, workshop: 1 });
+        expect(placeSummary(counts)).toBe('1 Fahrzeug · 1 Lager · 1 Werkstatt');
+        expect(placeSummary({ vehicle: 2, store: 0, workshop: 0 })).toBe('2 Fahrzeug');
+
+        // Ohne Ort vom Server: der Standort selbst als Raum.
+        const fallback = groupByPlace(overview.devices, { placeOf: new Map(), places: [] });
+        expect(fallback.every((group) => group.category === 'store')).toBe(true);
+    });
+
+    it('„Meine Ausrüstung“: nur die eigene, nach Typ und Nummer', () => {
+        const list = [
+            mask(12, { identifier: 'MA 12', assigned_to: { id: 7, name: 'Anna' } }),
+            mask(3, { identifier: 'MA 3', assigned_to: { id: 7, name: 'Anna' } }),
+            mask(5, { assigned_to: { id: 8, name: 'Ben' } }),
+            mask(6),
+        ];
+        expect(myAssigned(list, 7).map((d) => d.identifier)).toEqual(['MA 3', 'MA 12']);
+        expect(myAssigned(list, 99)).toEqual([]);
     });
 });
 

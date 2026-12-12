@@ -20,6 +20,7 @@ import {
     openItemsTile,
     readinessTile,
     stockTile,
+    assignmentsTile,
 } from '../../src/data/dashboard';
 import { device } from './support/devices';
 import { respond } from './support/fetch';
@@ -281,6 +282,36 @@ describe('AdminOverviewStore: Sollbestand (T21)', () => {
     });
 });
 
+describe('Kachel „Persönliche Ausrüstung“ (T31)', () => {
+    it('Verteilung nach Ort und Geräteträger ohne Zuordnung', () => {
+        expect(
+            assignmentsTile({
+                total: 31,
+                byPlace: { vehicle: 22, store: 6, workshop: 3 },
+                wearersWithout: 4,
+            }),
+        ).toEqual({
+            value: '31',
+            detail: '22 Fahrzeug · 6 Lager · 3 Werkstatt',
+            warning: '4 Geräteträger ohne Zuordnung',
+        });
+        const one = assignmentsTile({
+            total: 1,
+            byPlace: { vehicle: 0, store: 1, workshop: 0 },
+            wearersWithout: 1,
+        });
+        expect(one.detail).toBe('1 Lager');
+        expect(one.warning).toBe('1 Geräteträger ohne Zuordnung');
+        const none = assignmentsTile({
+            total: 0,
+            byPlace: { vehicle: 0, store: 0, workshop: 0 },
+            wearersWithout: 0,
+        });
+        expect(none.detail).toBe('Noch keine Ausrüstung zugeordnet');
+        expect(none.warning).toBe('');
+    });
+});
+
 describe('AdminOverviewStore', () => {
     it('fragt nur, was die Rolle darf; der Rest ist null (Schritt 1.7b)', async () => {
         const calls: string[] = [];
@@ -307,6 +338,7 @@ describe('AdminOverviewStore', () => {
             activity: true,
             loans: true,
             stock: true,
+            assignments: true,
         });
         expect(overviewScope(USER_PERMISSIONS)).toEqual({
             summary: true,
@@ -315,6 +347,7 @@ describe('AdminOverviewStore', () => {
             activity: false,
             loans: false,
             stock: false,
+            assignments: false,
         });
         const dashboardOnly = parsePermissions(permissionsJson({ dashboard: 'read' })) ?? null;
         expect(overviewScope(dashboardOnly)).toEqual({
@@ -324,6 +357,7 @@ describe('AdminOverviewStore', () => {
             activity: true,
             loans: false,
             stock: false,
+            assignments: false,
         });
     });
 

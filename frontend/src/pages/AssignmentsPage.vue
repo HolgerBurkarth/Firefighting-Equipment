@@ -8,15 +8,26 @@ import AppSelect, { type SelectOption } from '../components/AppSelect.vue';
 import ErrorNotice from '../components/ErrorNotice.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { loadAssignments } from '../data';
-import { groupByAccount } from '../data/assignments';
+import {
+    compartmentOf,
+    groupByAccount,
+    groupByPlace,
+    PLACE_CATEGORIES,
+    PLACE_CATEGORY_LABELS,
+    placeCounts,
+    type PlaceCategory,
+} from '../data/assignments';
+import { sinceText } from '../data/maintenance';
+import { useNow } from '../runtime/now';
 import { searchKey } from '../data/deviceSearch';
 import { compareNames } from '../data/masterData';
-import { goBack } from '../router/back';
 
 /**
- * Übersicht „Zuordnungen“ (Maskenverwaltung, M4, Wunsch Phil): welche persönliche Ausrüstung wem
- * zugeordnet ist, je Person, mit Filter nach Ausrüstungstyp und Spezifikation (in der Adresse
- * `zuordnungen?typ=…&spezifikation=…`). Lesen über GET assignments (Bereich devices Ansehen).
+ * Übersicht „Zuordnungen“ (Maskenverwaltung, M4, Wunsch Phil; seit 12.12.2026 eigener Eintrag im Menü und Ansicht
+ * „Nach Ort“, T31): wo die persönliche Ausrüstung ist (Standard, je Fahrzeug bzw. Raum, Kacheln je Art des Orts) bzw.
+ * wem sie zugeordnet ist (`ansicht=person`), mit Filter nach Ausrüstungstyp und Merkmal (in der Adresse
+ * `zuordnungen?typ=…&spezifikation=…`) und den Geräteträgern ohne Zuordnung. Lesen über GET assignments (Bereich
+ * devices Ansehen).
  */
 const route = useRoute();
 const router = useRouter();
@@ -28,6 +39,7 @@ function queryId(name: string): number | null {
     return typeof value === 'string' && /^[1-9]\d{0,17}$/.test(value) ? Number(value) : null;
 }
 
+const byPerson = computed(() => route.query['ansicht'] === 'person');
 const typeId = computed(() => queryId('typ'));
 const specId = computed(() => (typeId.value === null ? null : queryId('spezifikation')));
 
@@ -62,8 +74,15 @@ watch([typeId, specId], () => {
     void load();
 });
 
-function setQuery(typ: number | null, spezifikation: number | null): void {
+function setQuery(
+    typ: number | null,
+    spezifikation: number | null,
+    person: boolean = byPerson.value,
+): void {
     const query: Record<string, string> = {};
+    if (person) {
+        query['ansicht'] = 'person';
+    }
     if (typ !== null) {
         query['typ'] = String(typ);
         if (spezifikation !== null) {
@@ -115,58 +134,79 @@ const specValue = computed({
     },
 });
 
-/** Suche mit UND in Name der Person, Nummer und Spezifikation. */
-const groups = computed(() => {
+function setView(person: boolean): void {
+    setQuery(typeId.value, specId.value, person);
+}
+
+/** Suche mit UND in Name der Person, Nummer, Merkmalen und Standort. */
+const found = computed(() => {
     const words = searchKey(search.value)
         .split(/\s+/)
         .filter((word) => word !== '');
-    const all = groupByAccount(overview.value?.devices ?? []);
-    if (words.length === 0) {
-        return all;
-    }
-    return all
-        .map((group) => ({
-            ...group,
-            devices: group.devices.filter((device) => {
-                const text = searchKey(`${group.name} ${device.identifier} ${featureText(device)}`);
-                return words.every((word) => text.includes(word));
-            }),
-        }))
-        .filter((group) => group.devices.length > 0);
+    return (overview.value?.devices ?? []).filter((device) => {
+        const text = searchKey(
+            `${device.assignedTo?.name ?? ''} ${device.identifier} ${featureText(device)} ${device.location.path}`,
+        );
+        return words.every((word) => text.includes(word));
+    });
 });
 
-const shownCount = computed(() =>
-    groups.value.reduce((sum, group) => sum + group.devices.length, 0),
+const groups = computed(() => groupByAccount(found.value));
+
+const allPlaceGroups = computed(() =>
+    overview.value === null ? [] : groupByPlace(found.value, overview.value),
+);
+const counts = computed(() => placeCounts(allPlaceGroups.value));
+
+/** Gewählte Kachel (null = alle). */
+const category = ref<PlaceCategory | null>(null);
+
+function pickCategory(next: PlaceCategory | null): void {
+    category.value = category.value === next ? null : next;
+}
+
+const placeGroups = computed(() =>
+    category.value === null
+        ? allPlaceGroups.value
+        : allPlaceGroups.value.filter((group) => group.category === category.value),
 );
 
-function back(): Promise<unknown> {
-    return goBack(router, { name: 'devices' });
-}
+const shownCount = computed(() => found.value.length);
+
+const now = useNow();
+
+const wearersWithout = computed(() => overview.value?.wearersWithout ?? []);
+const showWithout = ref(false);
 </script>
 
 <template>
-    <div class="detail-nav">
-        <button class="back-link" type="button" @click="back">
-            <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
+    <div class="page-head">
+        <h1>Zuordnungen</h1>
+        <div class="view-switch" role="group" aria-label="Ansicht">
+            <button
+                class="btn"
+                type="button"
+                :aria-pressed="!byPerson"
+                data-testid="view-place"
+                @click="setView(false)"
             >
-                <path d="M15 6l-6 6 6 6" />
-            </svg>
-            Zurück
-        </button>
+                Nach Ort
+            </button>
+            <button
+                class="btn"
+                type="button"
+                :aria-pressed="byPerson"
+                data-testid="view-person"
+                @click="setView(true)"
+            >
+                Nach Person
+            </button>
+        </div>
     </div>
-
-    <h1>Zuordnungen</h1>
     <p class="intro">
-        Persönliche Ausrüstung (z. B. Atemschutzmasken) und wem sie zugeordnet ist. Die Zuordnung
-        ändern Sie unter „Bearbeiten“ der Ausrüstung; mit Freigabe ordnen sich Personen ihre
-        Ausrüstung selbst zu („Mir zuordnen“).
+        Wo die persönliche Ausrüstung (z. B. Atemschutzmasken) gerade ist und wem sie zugeordnet
+        ist. Die Zuordnung ändern Sie unter „Bearbeiten“ der Ausrüstung; mit Freigabe ordnen sich
+        Personen ihre Ausrüstung selbst zu („Mir zuordnen“).
     </p>
 
     <div class="filters">
@@ -178,7 +218,7 @@ function back(): Promise<unknown> {
             :options="specOptions"
         />
         <label class="field">
-            <span class="field-label">Person oder Nummer</span>
+            <span class="field-label">Person, Nummer oder Standort</span>
             <input
                 v-model="search"
                 class="input"
@@ -216,8 +256,81 @@ function back(): Promise<unknown> {
                 · {{ groups.length === 1 ? '1 Person' : `${String(groups.length)} Personen` }}
             </template>
         </p>
+        <div
+            v-if="!byPerson && overview.deviceTypes.length > 0"
+            class="tiles"
+            role="group"
+            aria-label="Nach Art des Orts filtern"
+        >
+            <button
+                class="tile"
+                type="button"
+                :aria-pressed="category === null"
+                data-testid="place-tile-all"
+                @click="pickCategory(null)"
+            >
+                <span class="tile-number">{{ shownCount }}</span>
+                <span class="tile-label">alle zugeordneten</span>
+            </button>
+            <button
+                v-for="item in PLACE_CATEGORIES"
+                :key="item"
+                class="tile"
+                type="button"
+                :aria-pressed="category === item"
+                :data-testid="`place-tile-${item}`"
+                @click="pickCategory(item)"
+            >
+                <span class="tile-number">{{ counts[item] }}</span>
+                <span class="tile-label">{{ PLACE_CATEGORY_LABELS[item] }}</span>
+            </button>
+        </div>
+        <template v-if="!byPerson">
+            <section
+                v-for="group in placeGroups"
+                :key="group.place.id"
+                class="group"
+                :data-testid="`place-group-${String(group.place.id)}`"
+            >
+                <h2 class="group-title">
+                    {{ group.place.name }}
+                    <span class="group-count">· {{ group.devices.length }}</span>
+                </h2>
+                <ul class="items">
+                    <li v-for="device in group.devices" :key="device.id">
+                        <RouterLink
+                            class="item"
+                            :to="{ name: 'device-details', params: { id: String(device.id) } }"
+                        >
+                            <span class="item-main">
+                                <strong>{{ device.identifier }}</strong>
+                                {{ device.assignedTo?.name }}
+                            </span>
+                            <span class="item-sub">
+                                {{
+                                    [
+                                        compartmentOf(device, group.place),
+                                        featureText(device),
+                                        group.category === 'vehicle'
+                                            ? ''
+                                            : sinceText(device.stateChangedAt, now),
+                                    ]
+                                        .filter((part) => part !== '')
+                                        .join(' · ')
+                                }}
+                            </span>
+                            <StatusBadge
+                                :status="device.status"
+                                :label="device.statusLabel"
+                                :on-loan="device.onLoan === true"
+                            />
+                        </RouterLink>
+                    </li>
+                </ul>
+            </section>
+        </template>
         <section
-            v-for="group in groups"
+            v-for="group in byPerson ? groups : []"
             :key="group.accountId"
             class="group"
             :data-testid="`assignment-group-${String(group.accountId)}`"
@@ -246,10 +359,88 @@ function back(): Promise<unknown> {
                 </li>
             </ul>
         </section>
+        <div v-if="wearersWithout.length > 0" class="without" data-testid="wearers-without">
+            <p>
+                {{
+                    wearersWithout.length === 1
+                        ? '1 Geräteträger hat keine persönliche Ausrüstung.'
+                        : `${String(wearersWithout.length)} Geräteträger haben keine persönliche Ausrüstung.`
+                }}
+                <button
+                    class="link-button"
+                    type="button"
+                    :aria-expanded="showWithout"
+                    @click="showWithout = !showWithout"
+                >
+                    {{ showWithout ? 'Ausblenden' : 'Anzeigen' }}
+                </button>
+            </p>
+            <ul v-if="showWithout" class="without-list">
+                <li v-for="wearer in wearersWithout" :key="wearer.id">{{ wearer.name }}</li>
+            </ul>
+        </div>
     </template>
 </template>
 
 <style scoped>
+.view-switch {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.view-switch .btn[aria-pressed='true'],
+.tile[aria-pressed='true'] {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 0.5rem;
+    margin: 0.75rem 0;
+}
+
+.tile {
+    display: grid;
+    justify-items: start;
+    gap: 0.1rem;
+    min-height: var(--touch-min);
+    padding: 0.6rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.tile-number {
+    font-size: 1.4rem;
+    font-weight: 600;
+}
+
+.tile-label {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.group-count {
+    color: var(--text-secondary);
+    font-weight: 400;
+}
+
+.without {
+    margin-top: 1.5rem;
+    color: var(--text-secondary);
+}
+
+.without-list {
+    margin: 0.25rem 0 0;
+    padding-left: 1.25rem;
+}
+
 .intro {
     color: var(--text-secondary);
     max-width: 60rem;

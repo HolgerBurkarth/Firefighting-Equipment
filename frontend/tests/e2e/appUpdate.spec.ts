@@ -333,6 +333,11 @@ function adminDeviceApi(area: string): Record<string, MockResponse> {
             status: 200,
             body: { locations: [], summary: { locations: 0, out_of_service: 0 } },
         },
+        // … und die Zuordnungen (T31, Kachel „Persönliche Ausrüstung“).
+        'GET api/v1/assignments': {
+            status: 200,
+            body: { devices: [], device_types: [], places: [], wearers_without: [] },
+        },
         'GET api/v1/device-types': {
             status: 200,
             body: { device_types: [deviceTypeJson(1, 'Atemschutzmaske', 1)] },

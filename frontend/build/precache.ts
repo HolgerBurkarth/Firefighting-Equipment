@@ -28,6 +28,7 @@ export const PRECACHED_PAGES: readonly string[] = [
     'SearchPage',
     'DevicePage',
     'InspectionsPage',
+    'MyEquipmentPage',
     'ProfilePage',
     // Startseite der Konsole: Admins landen offline dort (landingRoute), von dort zu „Suchen“.
     'AdminDashboardPage',

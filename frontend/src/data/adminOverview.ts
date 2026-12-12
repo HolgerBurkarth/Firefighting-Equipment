@@ -4,6 +4,8 @@ import { fetchTenantEvents, type TenantEventEntry } from '../api/deviceEvents';
 import { fetchDevicePage, type DeviceListItem, type DevicePage } from '../api/devices';
 import { fetchDeviceSummary, type DeviceSummaryCounts } from '../api/deviceSummary';
 import { allows, type Permissions } from '../api/permissions';
+import { fetchAssignments, type AssignmentOverview } from '../api/assignments';
+import { groupByPlace, placeCounts, type PlaceCategory } from './assignments';
 import { fetchLoans, type LoanState } from '../api/loans';
 import { fetchStock, type StockState } from '../api/stock';
 import { fetchUsers, type AdminUser } from '../api/users';
@@ -31,6 +33,16 @@ export interface AdminOverview {
     readonly loans?: { readonly open: number; readonly overdue: number } | null;
     /** Sollbestand (T21): Standorte mit Regeln und davon „außer Betrieb“; null ohne den Bereich. */
     readonly stock?: { readonly locations: number; readonly outOfService: number } | null;
+    /** Persönliche Ausrüstung (T31): zugeordnete je Art des Orts und Geräteträger ohne; null ohne Bereich `devices`. */
+    readonly assignments?: AssignmentCounts | null;
+}
+
+export interface AssignmentCounts {
+    /** Gibt es einen persönlich zuordenbaren Ausrüstungstyp? Sonst keine Kachel. */
+    readonly personalTypes: boolean;
+    readonly total: number;
+    readonly byPlace: Readonly<Record<PlaceCategory, number>>;
+    readonly wearersWithout: number;
 }
 
 /** Welche der vier Abfragen die Rolle stellen darf (wie die Routen im Backend). */
@@ -47,6 +59,8 @@ export interface OverviewScope {
     readonly loans?: boolean;
     /** GET stock: Bereich `locations` Ansehen. */
     readonly stock?: boolean;
+    /** GET assignments: Bereich `devices` Ansehen (T31). */
+    readonly assignments?: boolean;
 }
 
 export const FULL_SCOPE: OverviewScope = {
@@ -65,6 +79,7 @@ export function overviewScope(permissions: Permissions | null): OverviewScope {
         activity: dashboard || allows(permissions, 'log'),
         loans: allows(permissions, 'loans'),
         stock: allows(permissions, 'locations'),
+        assignments: allows(permissions, 'devices'),
     };
 }
 
@@ -85,6 +100,7 @@ export interface AdminOverviewLoaders {
     readonly activity: () => Promise<ApiResult<{ readonly events: readonly TenantEventEntry[] }>>;
     readonly loans?: () => Promise<ApiResult<LoanState>>;
     readonly stock?: () => Promise<ApiResult<StockState>>;
+    readonly assignments?: () => Promise<ApiResult<AssignmentOverview>>;
 }
 
 const DEFAULT_LOADERS: AdminOverviewLoaders = {
@@ -102,7 +118,20 @@ const DEFAULT_LOADERS: AdminOverviewLoaders = {
     activity: () => fetchTenantEvents({ limit: ACTIVITY_LIMIT, offset: 0 }),
     loans: () => fetchLoans(),
     stock: () => fetchStock(),
+    assignments: () => fetchAssignments({}),
 };
+
+function assignmentCounts(state: AssignmentOverview | null): AssignmentCounts | null {
+    if (state === null) {
+        return null;
+    }
+    return {
+        personalTypes: state.deviceTypes.length > 0,
+        total: state.devices.length,
+        byPlace: placeCounts(groupByPlace(state.devices, state)),
+        wearersWithout: state.wearersWithout.length,
+    };
+}
 
 function loansCounts(state: LoanState | null): { open: number; overdue: number } | null {
     return state === null ? null : { open: state.open, overdue: state.overdue };
@@ -161,20 +190,34 @@ export class AdminOverviewStore {
         this.current.value = { ...this.current.value, loading: true };
         const scope = this.scope();
         const skip = Promise.resolve(null);
-        const [summary, pendingUsers, notReady, activity, loans, stock] = await Promise.all([
-            scope.summary ? this.loaders.summary() : skip,
-            scope.pendingUsers ? this.loaders.pendingUsers() : skip,
-            scope.notReady ? this.loaders.notReady() : skip,
-            scope.activity ? this.loaders.activity() : skip,
-            scope.loans === true && this.loaders.loans !== undefined ? this.loaders.loans() : skip,
-            scope.stock === true && this.loaders.stock !== undefined ? this.loaders.stock() : skip,
-        ]);
+        const [summary, pendingUsers, notReady, activity, loans, stock, assignments] =
+            await Promise.all([
+                scope.summary ? this.loaders.summary() : skip,
+                scope.pendingUsers ? this.loaders.pendingUsers() : skip,
+                scope.notReady ? this.loaders.notReady() : skip,
+                scope.activity ? this.loaders.activity() : skip,
+                scope.loans === true && this.loaders.loans !== undefined
+                    ? this.loaders.loans()
+                    : skip,
+                scope.stock === true && this.loaders.stock !== undefined
+                    ? this.loaders.stock()
+                    : skip,
+                scope.assignments === true && this.loaders.assignments !== undefined
+                    ? this.loaders.assignments()
+                    : skip,
+            ]);
         if (generation !== this.generation) {
             return false;
         }
-        const results = [summary, pendingUsers, notReady, activity, loans, stock].filter(
-            (result) => result !== null,
-        );
+        const results = [
+            summary,
+            pendingUsers,
+            notReady,
+            activity,
+            loans,
+            stock,
+            assignments,
+        ].filter((result) => result !== null);
         const error = firstError(results);
         if (error !== null) {
             this.current.value = { ...this.current.value, loading: false, error };
@@ -191,6 +234,7 @@ export class AdminOverviewStore {
                 activity: data(activity)?.events ?? null,
                 loans: loansCounts(data(loans)),
                 stock: stockCounts(data(stock)),
+                assignments: assignmentCounts(data(assignments)),
             },
             loading: false,
             error: null,

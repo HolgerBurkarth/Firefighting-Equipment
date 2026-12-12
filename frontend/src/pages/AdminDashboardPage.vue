@@ -15,6 +15,7 @@ import {
     openItemsTile,
     readinessTile,
     stockTile,
+    assignmentsTile,
 } from '../data/dashboard';
 import { loansTile } from '../data/loans';
 import { useNow } from '../runtime/now';
@@ -68,11 +69,15 @@ const tiles = computed(() => {
             inspection: tileLink('inspections', { name: 'inspections' }),
             loans: tileLink('loans', { name: 'loans' }),
             stock: tileLink('locations', { name: 'locations' }),
+            assignments: tileLink('assignments', { name: 'assignments' }),
         },
         loans: data.loans == null ? null : loansTile(data.loans),
         // Nur wenn die Stadt Regeln hat und die Rolle Standorte sehen darf (stock sonst null).
         stock: data.stock == null || data.stock.locations === 0 ? null : stockTile(data.stock),
         stockOut: data.stock?.outOfService ?? 0,
+        // Nur mit einem persönlich zuordenbaren Typ (T31).
+        assignments:
+            data.assignments?.personalTypes === true ? assignmentsTile(data.assignments) : null,
     };
 });
 
@@ -177,6 +182,23 @@ onMounted(() => {
                     tiles.stock.value
                 }}</span>
                 <span class="tile-detail">{{ tiles.stock.detail }}</span>
+            </component>
+            <component
+                :is="tiles.links.assignments.is"
+                v-if="tiles.assignments !== null"
+                v-bind="tiles.links.assignments.attrs"
+                class="tile"
+                data-testid="tile-assignments"
+            >
+                <span class="tile-label">Persönliche Ausrüstung</span>
+                <span class="tile-value">{{ tiles.assignments.value }}</span>
+                <span class="tile-detail">{{ tiles.assignments.detail }}</span>
+                <span
+                    v-if="tiles.assignments.warning !== ''"
+                    class="tile-detail tile-warning"
+                    data-testid="tile-assignments-without"
+                    >{{ tiles.assignments.warning }}</span
+                >
             </component>
             <div class="tile tile-accent" data-testid="tile-open">
                 <span class="tile-label">Offene Hinweise</span>
@@ -357,6 +379,11 @@ onMounted(() => {
 
 .tile-maintenance {
     border-top-color: var(--status-maintenance-fg);
+}
+
+.tile-warning {
+    color: var(--status-maintenance-fg);
+    font-weight: var(--font-weight-semibold);
 }
 
 .tile-accent {

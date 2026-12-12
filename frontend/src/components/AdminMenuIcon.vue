@@ -25,6 +25,11 @@ defineProps<{ name: AdminMenuIconName }>();
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-4-4" />
         </template>
+        <template v-else-if="name === 'assignment'">
+            <circle cx="9" cy="8" r="4" />
+            <path d="M2 21c1-4 3.5-6 7-6s6 2 7 6" />
+            <path d="M16 11l2 2 4-4" />
+        </template>
         <template v-else-if="name === 'devices'">
             <path d="M21 8l-9-5-9 5 9 5 9-5z" />
             <path d="M3 8v8l9 5 9-5V8" />
